@@ -8,7 +8,7 @@ import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
-  Play, Pause, RotateCcw, Boxes, ArrowLeft, Sparkles, Zap, Settings2, GraduationCap,
+  Play, Pause, RotateCcw, Boxes, ArrowLeft, Sparkles, Zap, Settings2, GraduationCap, Info, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { savePattern, getNextPatternNumber, saveRun, getPatterns, type DiscoveredPattern } from "@/lib/patternStore";
@@ -106,6 +106,60 @@ function createTransferAgents(qMap: Map<string, { action: string; value: number 
     });
   }
   return agents;
+}
+
+/* ---- Collapsible Info Panel ---- */
+function InfoPanel() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-6 rounded-xl overflow-hidden" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.18 0.02 280)" }}>
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between p-4 text-left">
+        <div className="flex items-center gap-2">
+          <Info className="w-4 h-4" style={{ color: "oklch(0.78 0.16 75)" }} />
+          <span className="text-sm font-display font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>How This Simulation Works</span>
+        </div>
+        {open ? <ChevronUp className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} /> : <ChevronDown className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} />}
+      </button>
+      {open && (
+        <div className="px-4 pb-4 space-y-4">
+          <p className="text-xs leading-relaxed" style={{ color: "oklch(0.55 0.02 250)" }}>
+            Robotic arm agents pick up colored objects scattered across the arena and sort them into the correct bins at the bottom. Each arm builds a Q-table as it learns which pick-and-place decisions lead to successful sorts. This maps directly to warehouse robotics and pick-and-place automation.
+          </p>
+          <div>
+            <h4 className="text-xs font-display font-semibold mb-2" style={{ color: "oklch(0.78 0.16 75)" }}>Agent Strategies</h4>
+            <div className="grid sm:grid-cols-2 gap-2">
+              {[
+                { name: "Nearest First", color: "oklch(0.85 0.18 192)", desc: "Picks up whichever object is closest, regardless of color. Greedy distance-minimizing — efficient movement but may not optimize sort order." },
+                { name: "Type Specialist", color: "oklch(0.65 0.22 285)", desc: "Focuses on one color at a time, sorting all objects of that color before moving to the next. Mimics batch-processing in warehouses." },
+                { name: "Sweep Left-Right", color: "oklch(0.78 0.16 75)", desc: "Moves systematically across the arena from left to right, picking up objects in spatial order. Ensures full coverage but may not be fastest." },
+                { name: "Random Picker", color: "oklch(0.7 0.2 25)", desc: "Selects objects at random. Serves as a baseline to compare against the other strategies." },
+              ].map(s => (
+                <div key={s.name} className="rounded-lg p-2.5" style={{ background: "oklch(0.08 0.01 280)", border: "1px solid oklch(0.15 0.015 280)" }}>
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="w-2 h-2 rounded-full" style={{ background: s.color }} />
+                    <span className="text-xs font-display font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>{s.name}</span>
+                  </div>
+                  <p className="text-[10px] leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>{s.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            <h4 className="text-xs font-display font-semibold mb-1" style={{ color: "oklch(0.78 0.16 75)" }}>What Are Q-Tables?</h4>
+            <p className="text-[10px] leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>
+              Each arm maintains a Q-table — a lookup table mapping situations ("I'm near a red object, the red bin is to my left") to actions ("pick up" or "move left"). As the arm sorts successfully, it reinforces good decisions. These Q-tables become the transferable patterns you see in the Marketplace.
+            </p>
+          </div>
+          <div>
+            <h4 className="text-xs font-display font-semibold mb-1" style={{ color: "oklch(0.78 0.16 75)" }}>Transfer Arena</h4>
+            <p className="text-[10px] leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>
+              In Transfer mode, a Teacher arm shares its Q-table with Taught students, while Self-Taught arms learn from scratch. The performance gap proves the real training value of the discovered pattern.
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function detectSortPatterns(agent: SortAgent, tick: number, total: number, fired: Set<string>) {
@@ -402,6 +456,9 @@ export default function SortingEnvironment() {
               <button onClick={handleReset} className="p-2 rounded-lg" style={{ color: "oklch(0.5 0.02 250)" }}><RotateCcw className="w-4 h-4" /></button>
             </div>
           </div>
+
+          {/* How It Works — collapsible info panel */}
+          <InfoPanel />
 
           {/* Configuration & Transfer Controls — only when stopped */}
           {!running && tick === 0 && (

@@ -9,7 +9,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   Play, Pause, RotateCcw, Eye, Brain, Sparkles, TrendingUp,
-  Zap, CheckCircle, GraduationCap, Shuffle, ArrowRight, Download, ArrowLeft,
+  Zap, CheckCircle, GraduationCap, Shuffle, ArrowRight, Download, ArrowLeft, Info, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { detectPatterns, updateAgentQTable, encodeState, type AgentState } from "@/lib/patternDetector";
@@ -361,6 +361,61 @@ function createAgent(id: number, name: string, color: string): AgentState {
 }
 
 // ---- Component ----
+/* ---- Collapsible Info Panel ---- */
+function MazeInfoPanel() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-6 rounded-xl overflow-hidden" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.18 0.02 280)" }}>
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between p-4 text-left">
+        <div className="flex items-center gap-2">
+          <Info className="w-4 h-4" style={{ color: "oklch(0.85 0.18 192)" }} />
+          <span className="text-sm font-display font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>How This Simulation Works</span>
+        </div>
+        {open ? <ChevronUp className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} /> : <ChevronDown className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} />}
+      </button>
+      {open && (
+        <div className="px-4 pb-4 space-y-4">
+          <p className="text-xs leading-relaxed" style={{ color: "oklch(0.55 0.02 250)" }}>
+            Five AI agents navigate a procedurally generated maze using different strategies. As they explore, each agent builds a Q-table — a lookup table mapping positions to movement decisions. When an agent discovers an efficient path or behavior, it becomes a transferable pattern that can be shared with other agents.
+          </p>
+          <div>
+            <h4 className="text-xs font-display font-semibold mb-2" style={{ color: "oklch(0.85 0.18 192)" }}>Agent Strategies</h4>
+            <div className="grid sm:grid-cols-2 gap-2">
+              {[
+                { name: "Wall Follower", color: "oklch(0.85 0.18 192)", desc: "Always keeps a wall on one side and follows it. Guaranteed to find the exit in simply-connected mazes, but can be slow in complex ones." },
+                { name: "Spiral Explorer", color: "oklch(0.65 0.22 285)", desc: "Expands outward in a spiral pattern from the start. Provides systematic coverage of the maze space." },
+                { name: "Random Walk", color: "oklch(0.78 0.16 75)", desc: "Moves in random directions. Serves as a baseline — surprisingly effective in small mazes but inefficient in large ones." },
+                { name: "Greedy Pathfinder", color: "oklch(0.7 0.2 25)", desc: "Always moves toward the goal using the shortest straight-line distance. Fast when the path is clear, but gets stuck in dead ends." },
+                { name: "Backtrack Learner", color: "oklch(0.75 0.15 160)", desc: "Explores new paths and backtracks from dead ends. Remembers visited cells to avoid repeating mistakes." },
+              ].map(s => (
+                <div key={s.name} className="rounded-lg p-2.5" style={{ background: "oklch(0.08 0.01 280)", border: "1px solid oklch(0.15 0.015 280)" }}>
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="w-2 h-2 rounded-full" style={{ background: s.color }} />
+                    <span className="text-xs font-display font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>{s.name}</span>
+                  </div>
+                  <p className="text-[10px] leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>{s.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            <h4 className="text-xs font-display font-semibold mb-1" style={{ color: "oklch(0.85 0.18 192)" }}>What Are Q-Tables?</h4>
+            <p className="text-[10px] leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>
+              A Q-table maps each state (agent position + surroundings) to a value for each possible action (move up/down/left/right). Higher values mean the agent learned that action leads to better outcomes. These tables are the “knowledge” that gets transferred and traded on the Marketplace.
+            </p>
+          </div>
+          <div>
+            <h4 className="text-xs font-display font-semibold mb-1" style={{ color: "oklch(0.85 0.18 192)" }}>Transfer Arena</h4>
+            <p className="text-[10px] leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>
+              Switch to Transfer Arena mode to test a pattern’s value. A Teacher agent shares its Q-table with Taught students, while Self-Taught students learn from scratch. The performance gap proves the real training value of discovered patterns.
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Simulation() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animRef = useRef<number>(0);
@@ -874,6 +929,9 @@ export default function Simulation() {
               </motion.button>
             </div>
           </div>
+
+          {/* How It Works — collapsible info panel */}
+          <MazeInfoPanel />
 
           {/* Transfer Arena Pattern Selector */}
           {environment === "transfer" && !selectedPattern && (

@@ -8,7 +8,7 @@ import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
-  Play, Pause, RotateCcw, ArrowLeft, Sparkles, Zap, ShieldAlert, Settings2, GraduationCap,
+  Play, Pause, RotateCcw, ArrowLeft, Sparkles, Zap, ShieldAlert, Settings2, GraduationCap, Info, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { savePattern, getNextPatternNumber, saveRun, getPatterns, type DiscoveredPattern } from "@/lib/patternStore";
@@ -88,6 +88,60 @@ function createTransferAgents(qMap: Map<string, { action: string; value: number 
     });
   }
   return agents;
+}
+
+/* ---- Collapsible Info Panel ---- */
+function ObstacleInfoPanel() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-6 rounded-xl overflow-hidden" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.18 0.02 280)" }}>
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between p-4 text-left">
+        <div className="flex items-center gap-2">
+          <Info className="w-4 h-4" style={{ color: "oklch(0.7 0.2 25)" }} />
+          <span className="text-sm font-display font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>How This Simulation Works</span>
+        </div>
+        {open ? <ChevronUp className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} /> : <ChevronDown className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} />}
+      </button>
+      {open && (
+        <div className="px-4 pb-4 space-y-4">
+          <p className="text-xs leading-relaxed" style={{ color: "oklch(0.55 0.02 250)" }}>
+            Agents navigate through a field of moving obstacles to reach the goal on the right side. Each agent builds a Q-table as it learns which evasive maneuvers work best. This maps to autonomous drones, self-driving vehicles, and delivery robots navigating dynamic environments.
+          </p>
+          <div>
+            <h4 className="text-xs font-display font-semibold mb-2" style={{ color: "oklch(0.7 0.2 25)" }}>Agent Strategies</h4>
+            <div className="grid sm:grid-cols-2 gap-2">
+              {[
+                { name: "Cautious", color: "oklch(0.85 0.18 192)", desc: "Prioritizes safety over speed. Moves slowly and gives obstacles a wide berth. Low hit rate but takes longer to reach the goal." },
+                { name: "Aggressive", color: "oklch(0.7 0.2 25)", desc: "Rushes toward the goal at maximum speed, only dodging at the last moment. Fast but risky — higher hit rate." },
+                { name: "Predictive", color: "oklch(0.65 0.22 285)", desc: "Anticipates obstacle trajectories and plans evasive paths ahead of time. Balances speed with foresight." },
+                { name: "Balanced", color: "oklch(0.78 0.16 75)", desc: "Adapts between cautious and aggressive behavior based on obstacle density. A well-rounded generalist approach." },
+              ].map(s => (
+                <div key={s.name} className="rounded-lg p-2.5" style={{ background: "oklch(0.08 0.01 280)", border: "1px solid oklch(0.15 0.015 280)" }}>
+                  <div className="flex items-center gap-2 mb-1">
+                    <div className="w-2 h-2 rounded-full" style={{ background: s.color }} />
+                    <span className="text-xs font-display font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>{s.name}</span>
+                  </div>
+                  <p className="text-[10px] leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>{s.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div>
+            <h4 className="text-xs font-display font-semibold mb-1" style={{ color: "oklch(0.7 0.2 25)" }}>Key Metrics</h4>
+            <p className="text-[10px] leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>
+              <strong style={{ color: "oklch(0.6 0.02 250)" }}>Dodges</strong> count successful obstacle avoidances. <strong style={{ color: "oklch(0.6 0.02 250)" }}>Hits</strong> count collisions. The <strong style={{ color: "oklch(0.6 0.02 250)" }}>Goal</strong> marker shows when an agent reaches the target. The Q-table captures which evasive actions work best in different situations.
+            </p>
+          </div>
+          <div>
+            <h4 className="text-xs font-display font-semibold mb-1" style={{ color: "oklch(0.7 0.2 25)" }}>Transfer Arena</h4>
+            <p className="text-[10px] leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>
+              In Transfer mode, a Teacher agent shares its learned evasion Q-table with Taught students, while Self-Taught agents navigate blindly. The performance gap proves the real value of learned dodge patterns.
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function detectObstaclePatterns(agent: ObsAgent, tick: number, fired: Set<string>) {
@@ -360,6 +414,9 @@ export default function ObstacleEnvironment() {
               <button onClick={handleReset} className="p-2 rounded-lg" style={{ color: "oklch(0.5 0.02 250)" }}><RotateCcw className="w-4 h-4" /></button>
             </div>
           </div>
+
+          {/* How It Works — collapsible info panel */}
+          <ObstacleInfoPanel />
 
           {/* Configuration & Transfer Controls */}
           {!running && tick === 0 && (
