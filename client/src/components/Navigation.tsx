@@ -5,13 +5,14 @@
  */
 import { Link, useLocation } from "wouter";
 import { motion } from "framer-motion";
-import { Zap, Brain, Store, BookOpen, Menu, X } from "lucide-react";
+import { Zap, Brain, Store, Coins, BookOpen, Menu, X } from "lucide-react";
 import { useState } from "react";
 
 const navItems = [
   { href: "/", label: "Home", icon: Zap },
   { href: "/simulation", label: "Simulation", icon: Brain },
   { href: "/marketplace", label: "Marketplace", icon: Store },
+  { href: "/tokenomics", label: "Tokenomics", icon: Coins },
   { href: "/about", label: "About", icon: BookOpen },
 ];
 
@@ -43,7 +44,7 @@ export default function Navigation() {
                   border: "1px solid oklch(0.85 0.18 192 / 0.3)",
                 }}
               >
-                <Zap className="w-4 h-4 text-cyan-glow" style={{ color: "oklch(0.85 0.18 192)" }} />
+                <Zap className="w-4 h-4" style={{ color: "oklch(0.85 0.18 192)" }} />
               </div>
               <span
                 className="font-display text-lg font-semibold tracking-tight"
@@ -62,7 +63,7 @@ export default function Navigation() {
               return (
                 <Link key={item.href} href={item.href}>
                   <motion.div
-                    className="relative px-4 py-2 rounded-lg flex items-center gap-2 text-sm font-medium transition-colors"
+                    className="relative px-3 py-2 rounded-lg flex items-center gap-1.5 text-sm font-medium transition-colors"
                     style={{
                       color: isActive
                         ? "oklch(0.85 0.18 192)"

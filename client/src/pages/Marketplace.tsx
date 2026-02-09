@@ -449,36 +449,58 @@ export default function Marketplace() {
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
-            className="mt-12 p-6 sm:p-8 rounded-xl text-center"
+            className="mt-12 p-6 sm:p-8 rounded-xl"
             style={{
               background: "linear-gradient(135deg, oklch(0.12 0.02 192 / 0.5), oklch(0.1 0.02 285 / 0.5))",
               border: "1px solid oklch(0.85 0.18 192 / 0.15)",
             }}
           >
-            <Shield className="w-8 h-8 mx-auto mb-3" style={{ color: "oklch(0.85 0.18 192)" }} />
-            <h3 className="font-display text-xl font-bold mb-2" style={{ color: "oklch(0.95 0.005 250)" }}>
-              Powered by Surge
-            </h3>
-            <p className="text-sm max-w-lg mx-auto mb-4" style={{ color: "oklch(0.6 0.02 250)" }}>
-              All learning patterns are tokenized on the Surge network. Revenue from pattern usage
-              flows transparently back to creators through on-chain buybacks.
-            </p>
-            <motion.a
-              href="https://surge.xyz"
-              target="_blank"
-              rel="noopener noreferrer"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.98 }}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-display font-medium"
-              style={{
-                background: "oklch(0.85 0.18 192 / 0.15)",
-                color: "oklch(0.85 0.18 192)",
-                border: "1px solid oklch(0.85 0.18 192 / 0.3)",
-              }}
-            >
-              Learn About Surge
-              <ExternalLink className="w-3.5 h-3.5" />
-            </motion.a>
+            <div className="flex flex-col md:flex-row items-center gap-6">
+              <div className="flex-1 text-center md:text-left">
+                <div className="flex items-center gap-2 justify-center md:justify-start mb-2">
+                  <Shield className="w-5 h-5" style={{ color: "oklch(0.85 0.18 192)" }} />
+                  <h3 className="font-display text-xl font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
+                    Powered by <span style={{ color: "oklch(0.6 0.9 145)" }}>Surge</span> &middot; Priced in <span style={{ color: "oklch(0.85 0.18 192)" }}>$SPIRIT</span>
+                  </h3>
+                </div>
+                <p className="text-sm max-w-lg mb-4" style={{ color: "oklch(0.6 0.02 250)" }}>
+                  All learning patterns will be tokenized via Surge's Fairlaunch. $SPIRIT is the native currency
+                  of the SpiritVerse knowledge economy — powering discovery, ownership, and transfer of AI learning patterns.
+                </p>
+                <div className="flex items-center gap-3 flex-wrap justify-center md:justify-start">
+                  <Link href="/tokenomics">
+                    <motion.span
+                      whileHover={{ scale: 1.03 }}
+                      whileTap={{ scale: 0.98 }}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-display font-medium"
+                      style={{
+                        background: "linear-gradient(135deg, oklch(0.85 0.18 192), oklch(0.7 0.2 200))",
+                        color: "oklch(0.08 0.01 280)",
+                      }}
+                    >
+                      <Coins className="w-3.5 h-3.5" />
+                      View $SPIRIT Tokenomics
+                    </motion.span>
+                  </Link>
+                  <motion.a
+                    href="https://surge.xyz"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.98 }}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-display font-medium"
+                    style={{
+                      background: "oklch(0.85 0.18 192 / 0.15)",
+                      color: "oklch(0.85 0.18 192)",
+                      border: "1px solid oklch(0.85 0.18 192 / 0.3)",
+                    }}
+                  >
+                    Explore Surge
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </motion.a>
+                </div>
+              </div>
+            </div>
           </motion.div>
         </div>
       </div>

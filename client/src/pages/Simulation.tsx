@@ -20,9 +20,12 @@ import { Link } from "wouter";
 const CELL = 20;
 const COLS = 32;
 const ROWS = 22;
-const MAX_TRAIL = 150;
+const MAX_TRAIL = 120;
 const TICK_INTERVAL = 3;
 const MAX_PATTERNS_DISPLAY = 30;
+const MAX_QTABLE_SIZE = 350;
+const AUTO_PAUSE_TICK = 2000;
+const RENDER_EVERY_N_FRAMES = 2; // Only redraw every 2nd frame
 
 type Environment = "maze" | "transfer";
 
@@ -384,6 +387,10 @@ export default function Simulation() {
   const sessionPatternsRef = useRef<DiscoveredPattern[]>([]);
   const environmentRef = useRef<Environment>("maze");
   const transferQTableRef = useRef<Map<string, { action: string; value: number }> | null>(null);
+  const mazeCanvasRef = useRef<OffscreenCanvas | HTMLCanvasElement | null>(null);
+  const mazeDirtyRef = useRef(true);
+  const flashTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [autoPaused, setAutoPaused] = useState(false);
 
   const initMaze = useCallback(() => {
     const m = generateMaze(COLS, ROWS);
@@ -463,6 +470,33 @@ export default function Simulation() {
     initMazeAgents();
   }, [initMaze, initMazeAgents]);
 
+  // Pre-render maze to offscreen canvas when maze changes
+  const renderMazeToOffscreen = useCallback((grid: boolean[][], env: Environment) => {
+    const w = COLS * CELL;
+    const h = ROWS * CELL;
+    let offscreen: OffscreenCanvas | HTMLCanvasElement;
+    try {
+      offscreen = new OffscreenCanvas(w, h);
+    } catch {
+      offscreen = document.createElement("canvas");
+      offscreen.width = w;
+      offscreen.height = h;
+    }
+    const octx = offscreen.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+    if (!octx) return;
+    octx.clearRect(0, 0, w, h);
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        if (grid[y]?.[x]) {
+          octx.fillStyle = env === "transfer" ? "rgba(40, 25, 50, 0.8)" : "rgba(30, 30, 60, 0.8)";
+          octx.fillRect(x * CELL, y * CELL, CELL, CELL);
+        }
+      }
+    }
+    mazeCanvasRef.current = offscreen;
+    mazeDirtyRef.current = false;
+  }, []);
+
   // Animation loop
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -484,34 +518,51 @@ export default function Simulation() {
       const currentAgents = agentsRef.current;
       const env = environmentRef.current;
 
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      // Only render visuals every N frames to reduce GPU load
+      const shouldRender = frameCount % RENDER_EVERY_N_FRAMES === 0;
 
-      // Draw maze walls
-      for (let y = 0; y < ROWS; y++) {
-        for (let x = 0; x < COLS; x++) {
-          if (mazeGrid[y]?.[x]) {
-            ctx.fillStyle = env === "transfer"
-              ? "rgba(40, 25, 50, 0.8)"
-              : "rgba(30, 30, 60, 0.8)";
-            ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
-          }
+      if (shouldRender) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Draw maze from cached offscreen canvas
+        if (mazeDirtyRef.current || !mazeCanvasRef.current) {
+          renderMazeToOffscreen(mazeGrid, env);
+        }
+        if (mazeCanvasRef.current) {
+          ctx.drawImage(mazeCanvasRef.current as any, 0, 0);
         }
       }
 
-      // Draw goal pulse
-      const goalPulse = Math.sin(frameCount * 0.05) * 0.3 + 0.7;
-      ctx.fillStyle = `rgba(245, 158, 11, ${goalPulse * 0.25})`;
-      ctx.beginPath();
-      ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL * 1.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = `rgba(245, 158, 11, ${goalPulse})`;
-      ctx.beginPath();
-      ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL / 2, 0, Math.PI * 2);
-      ctx.fill();
+      if (shouldRender) {
+        // Draw goal pulse
+        const goalPulse = Math.sin(frameCount * 0.05) * 0.3 + 0.7;
+        ctx.fillStyle = `rgba(245, 158, 11, ${goalPulse * 0.25})`;
+        ctx.beginPath();
+        ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(245, 158, 11, ${goalPulse})`;
+        ctx.beginPath();
+        ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL / 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Move agents
       if (runningRef.current && frameCount % TICK_INTERVAL === 0) {
         const currentTick = Math.floor(frameCount / TICK_INTERVAL);
+
+        // Auto-pause at tick limit
+        if (currentTick >= AUTO_PAUSE_TICK) {
+          runningRef.current = false;
+          setRunning(false);
+          setAutoPaused(true);
+          setTick(currentTick);
+          setPatterns([...sessionPatternsRef.current]);
+          updateAgentDisplay(currentAgents, openCells);
+          toast.success(`Simulation auto-paused at tick ${AUTO_PAUSE_TICK}. All discoverable patterns have been found.`);
+          frameCount++;
+          animRef.current = requestAnimationFrame(draw);
+          return;
+        }
 
         for (let i = 0; i < currentAgents.length; i++) {
           const agent = currentAgents[i];
@@ -536,6 +587,14 @@ export default function Simulation() {
         if (currentTick % 10 === 0) {
           for (const agent of currentAgents) {
             if (agent.id === 0 && env === "transfer") continue; // skip teacher
+            // Cap Q-table size to prevent memory growth
+            if (agent.qTable.size > MAX_QTABLE_SIZE) {
+              // Evict least-visited entries
+              const entries = Array.from(agent.qTable.entries());
+              entries.sort((a, b) => a[1].visits - b[1].visits);
+              const toRemove = entries.slice(0, entries.length - MAX_QTABLE_SIZE + 50);
+              for (const [key] of toRemove) agent.qTable.delete(key);
+            }
             const newPatterns = detectPatterns(
               agent,
               currentTick,
@@ -553,7 +612,8 @@ export default function Simulation() {
                 sessionPatternsRef.current.length = MAX_PATTERNS_DISPLAY;
               }
               setNewPatternFlash(p.id);
-              setTimeout(() => setNewPatternFlash(null), 2000);
+              if (flashTimeoutRef.current) clearTimeout(flashTimeoutRef.current);
+              flashTimeoutRef.current = setTimeout(() => setNewPatternFlash(null), 2000);
             }
           }
         }
@@ -584,6 +644,7 @@ export default function Simulation() {
         }
       }
 
+      if (shouldRender) {
       // Draw agent trails
       for (const agent of currentAgents) {
         if (agent.trail.length < 2) continue;
@@ -648,13 +709,18 @@ export default function Simulation() {
         }
       }
 
+      } // end shouldRender
+
       frameCount++;
       animRef.current = requestAnimationFrame(draw);
     };
 
     draw();
-    return () => cancelAnimationFrame(animRef.current);
-  }, []);
+    return () => {
+      cancelAnimationFrame(animRef.current);
+      if (flashTimeoutRef.current) clearTimeout(flashTimeoutRef.current);
+    };
+  }, [renderMazeToOffscreen]);
 
   const toggleRunning = () => {
     runningRef.current = !runningRef.current;
@@ -671,6 +737,8 @@ export default function Simulation() {
   const resetSim = () => {
     runningRef.current = false;
     setRunning(false);
+    setAutoPaused(false);
+    mazeDirtyRef.current = true;
     initMaze();
     if (environmentRef.current === "transfer" && transferQTableRef.current) {
       initTransferAgents(transferQTableRef.current);
@@ -683,8 +751,10 @@ export default function Simulation() {
   const switchEnvironment = (env: Environment) => {
     runningRef.current = false;
     setRunning(false);
+    setAutoPaused(false);
     setEnvironment(env);
     environmentRef.current = env;
+    mazeDirtyRef.current = true;
     initMaze();
     if (env === "maze") {
       initMazeAgents();
@@ -882,6 +952,12 @@ export default function Simulation() {
                     <span className="ml-2 flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: "oklch(0.7 0.18 150)" }} />
                       <span className="text-[10px] font-mono" style={{ color: "oklch(0.7 0.18 150)" }}>LIVE</span>
+                    </span>
+                  )}
+                  {autoPaused && (
+                    <span className="ml-2 flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ background: "oklch(0.78 0.16 75)" }} />
+                      <span className="text-[10px] font-mono" style={{ color: "oklch(0.78 0.16 75)" }}>COMPLETE</span>
                     </span>
                   )}
                 </div>
