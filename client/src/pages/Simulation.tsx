@@ -20,12 +20,13 @@ import { Link } from "wouter";
 const CELL = 20;
 const COLS = 32;
 const ROWS = 22;
-const MAX_TRAIL = 120;
+const MAX_TRAIL = 80;
 const TICK_INTERVAL = 3;
 const MAX_PATTERNS_DISPLAY = 30;
-const MAX_QTABLE_SIZE = 350;
+const MAX_QTABLE_SIZE = 200;
 const AUTO_PAUSE_TICK = 2000;
-const RENDER_EVERY_N_FRAMES = 2; // Only redraw every 2nd frame
+const RENDER_EVERY_N_FRAMES = 3; // Only redraw every 3rd frame
+const FRAME_THROTTLE_MS = 16; // ~60fps max, throttled to prevent runaway loops
 
 type Environment = "maze" | "transfer";
 
@@ -508,8 +509,16 @@ export default function Simulation() {
     canvas.height = ROWS * CELL;
 
     let frameCount = 0;
+    let lastFrameTime = 0;
 
-    const draw = () => {
+    const draw = (timestamp?: number) => {
+      // Throttle frame rate
+      if (timestamp && timestamp - lastFrameTime < FRAME_THROTTLE_MS) {
+        animRef.current = requestAnimationFrame(draw);
+        return;
+      }
+      lastFrameTime = timestamp || 0;
+
       const { grid: mazeGrid, openCells } = mazeRef.current;
       if (!mazeGrid.length) {
         animRef.current = requestAnimationFrame(draw);

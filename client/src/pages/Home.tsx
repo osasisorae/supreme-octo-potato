@@ -63,7 +63,7 @@ export default function Home() {
   useEffect(() => {
     const handler = () => setMarketStats(getMarketStats());
     window.addEventListener("spiritverse-pattern-update", handler);
-    const interval = setInterval(handler, 5000);
+    const interval = setInterval(handler, 15000);
     return () => {
       window.removeEventListener("spiritverse-pattern-update", handler);
       clearInterval(interval);

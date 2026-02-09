@@ -72,13 +72,63 @@ export interface SimulationRun {
 const PATTERNS_KEY = "spiritverse_patterns";
 const RUNS_KEY = "spiritverse_runs";
 const PATTERN_COUNTER_KEY = "spiritverse_pattern_counter";
+const MAX_STORED_PATTERNS = 100;
+const MAX_QTABLE_ENTRIES_STORED = 150; // cap Q-table entries when saving
+const MAX_TRACE_ENTRIES_STORED = 200; // cap trace entries when saving
+
+// ---- Data Size Management ----
+
+/** Trim a pattern's heavy data to keep localStorage small */
+function trimPatternData(p: DiscoveredPattern): DiscoveredPattern {
+  if (p.qTable && p.qTable.length > MAX_QTABLE_ENTRIES_STORED) {
+    // Keep only the highest-visited entries
+    p.qTable.sort((a, b) => b.visits - a.visits);
+    p.qTable = p.qTable.slice(0, MAX_QTABLE_ENTRIES_STORED);
+  }
+  if (p.trace && p.trace.length > MAX_TRACE_ENTRIES_STORED) {
+    // Keep evenly spaced samples
+    const step = Math.ceil(p.trace.length / MAX_TRACE_ENTRIES_STORED);
+    p.trace = p.trace.filter((_, i) => i % step === 0);
+  }
+  return p;
+}
+
+/** Check localStorage size and trim if needed */
+function ensureStorageFits(): void {
+  try {
+    const raw = localStorage.getItem(PATTERNS_KEY);
+    if (raw && raw.length > 3_000_000) { // > 3MB — trim aggressively
+      const patterns: DiscoveredPattern[] = JSON.parse(raw);
+      // Keep only the newest MAX_STORED_PATTERNS/2 patterns
+      const trimmed = patterns.slice(0, Math.floor(MAX_STORED_PATTERNS / 2)).map(trimPatternData);
+      localStorage.setItem(PATTERNS_KEY, JSON.stringify(trimmed));
+    }
+  } catch {
+    // If parsing fails, clear corrupted data
+    localStorage.removeItem(PATTERNS_KEY);
+  }
+}
+
+// Run on module load to prevent freeze on page load
+ensureStorageFits();
 
 // ---- Patterns ----
+
+// Cache to avoid re-parsing JSON on every call
+let _patternsCache: DiscoveredPattern[] | null = null;
+let _patternsCacheVersion = 0;
 
 export function getPatterns(): DiscoveredPattern[] {
   try {
     const raw = localStorage.getItem(PATTERNS_KEY);
-    return raw ? JSON.parse(raw) : [];
+    if (!raw) return [];
+    // Simple cache: only re-parse if the raw string length changed
+    if (_patternsCache && raw.length === _patternsCacheVersion) {
+      return _patternsCache;
+    }
+    _patternsCache = JSON.parse(raw);
+    _patternsCacheVersion = raw.length;
+    return _patternsCache!;
   } catch {
     return [];
   }
@@ -90,19 +140,27 @@ export function getPatternById(id: string): DiscoveredPattern | null {
 }
 
 export function savePattern(pattern: DiscoveredPattern): void {
-  const patterns = getPatterns();
-  patterns.unshift(pattern);
-  // Keep max 200 patterns to avoid localStorage overflow
-  if (patterns.length > 200) patterns.length = 200;
-  localStorage.setItem(PATTERNS_KEY, JSON.stringify(patterns));
+  const trimmed = trimPatternData({ ...pattern });
+  const patterns = getPatterns().slice(); // copy to avoid mutating cache
+  patterns.unshift(trimmed);
+  if (patterns.length > MAX_STORED_PATTERNS) patterns.length = MAX_STORED_PATTERNS;
+  _patternsCache = null; // invalidate cache
+  try {
+    localStorage.setItem(PATTERNS_KEY, JSON.stringify(patterns));
+  } catch {
+    // localStorage full — trim harder
+    const smaller = patterns.slice(0, 50).map(trimPatternData);
+    localStorage.setItem(PATTERNS_KEY, JSON.stringify(smaller));
+  }
   window.dispatchEvent(new CustomEvent("spiritverse-pattern-update"));
 }
 
 export function incrementPatternUses(patternId: string): void {
-  const patterns = getPatterns();
+  const patterns = getPatterns().slice();
   const p = patterns.find((x) => x.id === patternId);
   if (p) {
     p.uses++;
+    _patternsCache = null;
     localStorage.setItem(PATTERNS_KEY, JSON.stringify(patterns));
   }
 }
@@ -111,11 +169,12 @@ export function updatePatternTransferStats(
   patternId: string,
   stats: { transferSuccessRate: number; speedupFactor: number },
 ): void {
-  const patterns = getPatterns();
+  const patterns = getPatterns().slice();
   const p = patterns.find((x) => x.id === patternId);
   if (p && p.transferStats) {
     p.transferStats.transferSuccessRate = stats.transferSuccessRate;
     p.transferStats.speedupFactor = stats.speedupFactor;
+    _patternsCache = null;
     localStorage.setItem(PATTERNS_KEY, JSON.stringify(patterns));
   }
 }
@@ -123,6 +182,7 @@ export function updatePatternTransferStats(
 export function clearPatterns(): void {
   localStorage.removeItem(PATTERNS_KEY);
   localStorage.removeItem(PATTERN_COUNTER_KEY);
+  _patternsCache = null;
   window.dispatchEvent(new CustomEvent("spiritverse-pattern-update"));
 }
 

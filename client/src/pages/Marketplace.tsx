@@ -60,8 +60,8 @@ export default function Marketplace() {
     // Listen for pattern updates from simulation
     const handler = () => loadData();
     window.addEventListener("spiritverse-pattern-update", handler);
-    // Also poll every 2 seconds in case simulation is running in another tab
-    const interval = setInterval(loadData, 2000);
+    // Poll every 10 seconds in case simulation is running in another tab
+    const interval = setInterval(loadData, 10000);
     return () => {
       window.removeEventListener("spiritverse-pattern-update", handler);
       clearInterval(interval);
