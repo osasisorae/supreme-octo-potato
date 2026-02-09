@@ -5,8 +5,10 @@
  */
 import { Link, useLocation } from "wouter";
 import { motion } from "framer-motion";
-import { Zap, Brain, Store, Coins, BookOpen, Menu, X } from "lucide-react";
+import { Zap, Brain, Store, Coins, BookOpen, Menu, X, LogIn, LogOut, User } from "lucide-react";
 import { useState } from "react";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { getLoginUrl } from "@/const";
 
 const navItems = [
   { href: "/", label: "Home", icon: Zap },
@@ -19,6 +21,7 @@ const navItems = [
 export default function Navigation() {
   const [location] = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { user, loading, isAuthenticated, logout } = useAuth();
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50">
@@ -93,6 +96,62 @@ export default function Navigation() {
                 </Link>
               );
             })}
+
+            {/* Auth Button */}
+            <div className="ml-3 pl-3 border-l" style={{ borderColor: "oklch(0.25 0.03 280 / 0.5)" }}>
+              {loading ? (
+                <div className="w-8 h-8 rounded-full animate-pulse" style={{ background: "oklch(0.2 0.02 280)" }} />
+              ) : isAuthenticated && user ? (
+                <div className="flex items-center gap-2">
+                  <div
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-lg"
+                    style={{
+                      background: "oklch(0.15 0.02 280)",
+                      border: "1px solid oklch(0.25 0.02 280)",
+                    }}
+                  >
+                    <div
+                      className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold"
+                      style={{
+                        background: "linear-gradient(135deg, oklch(0.85 0.18 192 / 0.3), oklch(0.65 0.22 285 / 0.3))",
+                        color: "oklch(0.85 0.18 192)",
+                        border: "1px solid oklch(0.85 0.18 192 / 0.3)",
+                      }}
+                    >
+                      {user.name ? user.name.charAt(0).toUpperCase() : <User className="w-3 h-3" />}
+                    </div>
+                    <span className="text-xs font-medium max-w-[100px] truncate" style={{ color: "oklch(0.8 0.01 250)" }}>
+                      {user.name || "User"}
+                    </span>
+                  </div>
+                  <motion.button
+                    whileHover={{ scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
+                    onClick={() => logout()}
+                    className="p-2 rounded-lg transition-colors"
+                    style={{ color: "oklch(0.5 0.02 250)" }}
+                    title="Sign out"
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </motion.button>
+                </div>
+              ) : (
+                <motion.a
+                  href={getLoginUrl()}
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-display font-semibold"
+                  style={{
+                    background: "linear-gradient(135deg, oklch(0.85 0.18 192), oklch(0.7 0.2 200))",
+                    color: "oklch(0.08 0.01 280)",
+                    boxShadow: "0 0 15px oklch(0.85 0.18 192 / 0.2)",
+                  }}
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  Sign in with Moltbook
+                </motion.a>
+              )}
+            </div>
           </div>
 
           {/* Mobile toggle */}
@@ -141,6 +200,56 @@ export default function Navigation() {
                 </Link>
               );
             })}
+
+            {/* Mobile Auth */}
+            <div className="mt-2 pt-2 border-t" style={{ borderColor: "oklch(0.25 0.03 280 / 0.5)" }}>
+              {loading ? (
+                <div className="px-4 py-3 text-sm" style={{ color: "oklch(0.5 0.02 250)" }}>Loading...</div>
+              ) : isAuthenticated && user ? (
+                <div className="px-4 py-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
+                      style={{
+                        background: "linear-gradient(135deg, oklch(0.85 0.18 192 / 0.3), oklch(0.65 0.22 285 / 0.3))",
+                        color: "oklch(0.85 0.18 192)",
+                        border: "1px solid oklch(0.85 0.18 192 / 0.3)",
+                      }}
+                    >
+                      {user.name ? user.name.charAt(0).toUpperCase() : <User className="w-3.5 h-3.5" />}
+                    </div>
+                    <span className="text-sm font-medium" style={{ color: "oklch(0.8 0.01 250)" }}>
+                      {user.name || "User"}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => { logout(); setMobileOpen(false); }}
+                    className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg"
+                    style={{
+                      color: "oklch(0.6 0.02 250)",
+                      background: "oklch(0.15 0.02 280)",
+                      border: "1px solid oklch(0.25 0.02 280)",
+                    }}
+                  >
+                    <LogOut className="w-3 h-3" />
+                    Sign out
+                  </button>
+                </div>
+              ) : (
+                <a
+                  href={getLoginUrl()}
+                  className="mx-4 my-2 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-display font-semibold"
+                  style={{
+                    background: "linear-gradient(135deg, oklch(0.85 0.18 192), oklch(0.7 0.2 200))",
+                    color: "oklch(0.08 0.01 280)",
+                  }}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <LogIn className="w-4 h-4" />
+                  Sign in with Moltbook
+                </a>
+              )}
+            </div>
           </div>
         </motion.div>
       )}
