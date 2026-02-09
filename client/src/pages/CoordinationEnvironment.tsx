@@ -2,13 +2,16 @@
  * Design: Bioluminescent Data — Organic Futurism
  * Multi-Agent Coordination Grid: Agents coordinate to move cargo without collisions
  * Maps to swarm robotics and warehouse fleet coordination
+ * Features: Manual complexity inputs, Transfer Mode
  */
 import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Play, Pause, RotateCcw, Users, ArrowLeft, Sparkles, Zap, Settings2 } from "lucide-react";
+import {
+  Play, Pause, RotateCcw, Users, ArrowLeft, Sparkles, Zap, Settings2, GraduationCap,
+} from "lucide-react";
 import { toast } from "sonner";
-import { savePattern, getNextPatternNumber, saveRun, type DiscoveredPattern } from "@/lib/patternStore";
+import { savePattern, getNextPatternNumber, saveRun, getPatterns, type DiscoveredPattern } from "@/lib/patternStore";
 import { Link } from "wouter";
 
 const CW = 640, CH = 440, GRID = 40, MAX_TICK = 2000, TICK_INT = 2, RENDER_EVERY = 2;
@@ -20,17 +23,28 @@ interface CoordAgent {
   x: number; y: number; carrying: number | null;
   delivered: number; collisions: number; waitTicks: number; totalMoves: number;
   qTable: Map<string, { action: string; value: number; visits: number }>;
+  isTeacher?: boolean; isTaught?: boolean;
 }
 
+const CARGO_COLORS = [
+  { c: "oklch(0.78 0.16 75)", r: "255,180,50" },
+  { c: "oklch(0.7 0.2 25)", r: "255,100,80" },
+  { c: "oklch(0.65 0.22 285)", r: "180,120,255" },
+  { c: "oklch(0.7 0.18 150)", r: "80,220,140" },
+];
+
+const AGENT_COLORS = [
+  { c: "oklch(0.85 0.18 192)", r: "0,240,255" },
+  { c: "oklch(0.65 0.22 285)", r: "180,120,255" },
+  { c: "oklch(0.78 0.16 75)", r: "255,180,50" },
+  { c: "oklch(0.7 0.2 25)", r: "255,100,80" },
+  { c: "oklch(0.7 0.18 150)", r: "80,220,140" },
+  { c: "oklch(0.8 0.15 330)", r: "255,140,200" },
+];
+
 function createCargo(n: number): Cargo[] {
-  const colors = [
-    { c: "oklch(0.78 0.16 75)", r: "255,180,50" },
-    { c: "oklch(0.7 0.2 25)", r: "255,100,80" },
-    { c: "oklch(0.65 0.22 285)", r: "180,120,255" },
-    { c: "oklch(0.7 0.18 150)", r: "80,220,140" },
-  ];
   return Array.from({ length: n }, (_, i) => {
-    const col = colors[i % colors.length];
+    const col = CARGO_COLORS[i % CARGO_COLORS.length];
     return {
       id: i, x: 1 + Math.floor(Math.random() * (COLS / 2 - 2)), y: 1 + Math.floor(Math.random() * (ROWS - 2)),
       goalX: Math.floor(COLS / 2) + 1 + Math.floor(Math.random() * (COLS / 2 - 2)), goalY: 1 + Math.floor(Math.random() * (ROWS - 2)),
@@ -40,20 +54,46 @@ function createCargo(n: number): Cargo[] {
 }
 
 function createCoordAgents(n: number): CoordAgent[] {
-  const cols = [
-    { c: "oklch(0.85 0.18 192)", r: "0,240,255" },
-    { c: "oklch(0.65 0.22 285)", r: "180,120,255" },
-    { c: "oklch(0.78 0.16 75)", r: "255,180,50" },
-    { c: "oklch(0.7 0.2 25)", r: "255,100,80" },
-    { c: "oklch(0.7 0.18 150)", r: "80,220,140" },
-    { c: "oklch(0.8 0.15 330)", r: "255,140,200" },
-  ];
   return Array.from({ length: n }, (_, i) => ({
-    id: i, name: `Bot-${String.fromCharCode(65 + i)}`, color: cols[i % cols.length].c, rgb: cols[i % cols.length].r,
+    id: i, name: `Bot-${String.fromCharCode(65 + i)}`, color: AGENT_COLORS[i % AGENT_COLORS.length].c, rgb: AGENT_COLORS[i % AGENT_COLORS.length].r,
     x: Math.floor(COLS / 2), y: 1 + Math.floor(i * (ROWS - 2) / n),
     carrying: null, delivered: 0, collisions: 0, waitTicks: 0, totalMoves: 0,
     qTable: new Map(),
   }));
+}
+
+function createTransferAgents(qMap: Map<string, { action: string; value: number }>, totalCount: number): CoordAgent[] {
+  const agents: CoordAgent[] = [];
+  // Teacher agent — has the full Q-table
+  agents.push({
+    id: 0, name: "Teacher", color: "oklch(0.75 0.15 160)", rgb: "80,220,160",
+    x: Math.floor(COLS / 2), y: 2,
+    carrying: null, delivered: 0, collisions: 0, waitTicks: 0, totalMoves: 0,
+    qTable: new Map(Array.from(qMap.entries()).map(([k, v]) => [k, { ...v, visits: 10 }])),
+    isTeacher: true,
+  });
+  // Taught students — receive the Q-table
+  const taughtCount = Math.ceil((totalCount - 1) / 2);
+  for (let i = 0; i < taughtCount; i++) {
+    agents.push({
+      id: i + 1, name: `Taught-${String.fromCharCode(65 + i)}`, color: "oklch(0.85 0.18 192)", rgb: "0,240,255",
+      x: Math.floor(COLS / 2), y: 3 + i * 2,
+      carrying: null, delivered: 0, collisions: 0, waitTicks: 0, totalMoves: 0,
+      qTable: new Map(Array.from(qMap.entries()).map(([k, v]) => [k, { ...v, visits: 5 }])),
+      isTaught: true,
+    });
+  }
+  // Self-taught students — start with empty Q-table
+  const selfCount = totalCount - 1 - taughtCount;
+  for (let i = 0; i < selfCount; i++) {
+    agents.push({
+      id: taughtCount + i + 1, name: `Self-${String.fromCharCode(65 + i)}`, color: "oklch(0.7 0.2 25)", rgb: "255,100,80",
+      x: Math.floor(COLS / 2), y: 3 + (taughtCount + i) * 2,
+      carrying: null, delivered: 0, collisions: 0, waitTicks: 0, totalMoves: 0,
+      qTable: new Map(),
+    });
+  }
+  return agents;
 }
 
 function detectCoordPatterns(agents: CoordAgent[], totalCargo: number, tick: number, fired: Set<string>) {
@@ -109,17 +149,35 @@ export default function CoordinationEnvironment() {
   const [cargoCount, setCargoCount] = useState(8);
   const [agentCountInput, setAgentCountInput] = useState(6);
 
+  // Transfer Arena state
+  const [transferMode, setTransferMode] = useState(false);
+  const [availablePatterns, setAvailablePatterns] = useState<DiscoveredPattern[]>([]);
+  const [selectedPattern, setSelectedPattern] = useState<string | null>(null);
+  const [transferStats, setTransferStats] = useState<{ taught: number; self: number }>({ taught: 0, self: 0 });
+
   const stateRef = useRef<{
     cargo: Cargo[]; agents: CoordAgent[]; tick: number; running: boolean;
     firedSet: Set<string>; frameCount: number; runId: string; patternsFound: number;
+    isTransfer: boolean;
   } | null>(null);
   const rafRef = useRef(0);
 
-  const initState = useCallback(() => {
+  // Load transferable patterns from this environment
+  useEffect(() => {
+    const all = getPatterns();
+    setAvailablePatterns(all.filter(p => p.qTable && p.qTable.length > 0 && p.environment === "Coordination Grid"));
+  }, [transferMode]);
+
+  const initState = useCallback((transferQMap?: Map<string, { action: string; value: number }>) => {
     const cargo = createCargo(cargoCount);
-    const agents = createCoordAgents(agentCountInput);
-    stateRef.current = { cargo, agents, tick: 0, running: false, firedSet: new Set(), frameCount: 0, runId: `run-${Date.now()}`, patternsFound: 0 };
-    setTick(0); setPatterns([]); setAgentStats([...agents]); setCargoStats({ total: cargo.length, delivered: 0 });
+    const agents = transferQMap ? createTransferAgents(transferQMap, agentCountInput + 1) : createCoordAgents(agentCountInput);
+    stateRef.current = {
+      cargo, agents, tick: 0, running: false, firedSet: new Set(),
+      frameCount: 0, runId: `run-${Date.now()}`, patternsFound: 0, isTransfer: !!transferQMap,
+    };
+    setTick(0); setPatterns([]); setAgentStats([...agents]);
+    setCargoStats({ total: cargo.length, delivered: 0 });
+    setTransferStats({ taught: 0, self: 0 });
     drawFrame();
   }, [cargoCount, agentCountInput]);
 
@@ -128,7 +186,8 @@ export default function CoordinationEnvironment() {
     if (!canvas || !state) return;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
 
-    ctx.fillStyle = "rgba(8,8,20,1)"; ctx.fillRect(0, 0, CW, CH);
+    ctx.fillStyle = state.isTransfer ? "rgba(10,15,8,1)" : "rgba(8,8,20,1)";
+    ctx.fillRect(0, 0, CW, CH);
     ctx.strokeStyle = "rgba(0,240,255,0.04)"; ctx.lineWidth = 0.5;
     for (let x = 0; x <= CW; x += GRID) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CH); ctx.stroke(); }
     for (let y = 0; y <= CH; y += GRID) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CW, y); ctx.stroke(); }
@@ -157,22 +216,36 @@ export default function CoordinationEnvironment() {
 
     for (const agent of state.agents) {
       const ax = agent.x * GRID + GRID / 2; const ay = agent.y * GRID + GRID / 2;
-      ctx.fillStyle = `rgba(${agent.rgb},0.2)`; ctx.strokeStyle = `rgba(${agent.rgb},0.6)`; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(ax, ay, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.shadowColor = `rgba(${agent.rgb},0.5)`; ctx.shadowBlur = 8;
-      ctx.beginPath(); ctx.arc(ax, ay, 5, 0, Math.PI * 2); ctx.fillStyle = `rgba(${agent.rgb},0.9)`; ctx.fill();
+      const rgb = agent.rgb;
+      const radius = agent.isTeacher ? 16 : 12;
+      ctx.fillStyle = `rgba(${rgb},0.2)`; ctx.strokeStyle = `rgba(${rgb},0.6)`; ctx.lineWidth = agent.isTeacher ? 3 : 1.5;
+      ctx.beginPath(); ctx.arc(ax, ay, radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.shadowColor = `rgba(${rgb},0.5)`; ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(ax, ay, 5, 0, Math.PI * 2); ctx.fillStyle = `rgba(${rgb},0.9)`; ctx.fill();
       ctx.shadowBlur = 0;
       if (agent.carrying !== null) {
         const cargo = state.cargo.find(c => c.id === agent.carrying);
         if (cargo) { ctx.fillStyle = `rgba(${cargo.rgb},0.8)`; ctx.beginPath(); ctx.roundRect(ax - 4, ay - 4, 8, 8, 2); ctx.fill(); }
       }
-      ctx.fillStyle = `rgba(${agent.rgb},0.5)`; ctx.font = "8px monospace"; ctx.textAlign = "center";
-      ctx.fillText(agent.name, ax, ay - 16);
+      ctx.fillStyle = `rgba(${rgb},0.5)`; ctx.font = "8px monospace"; ctx.textAlign = "center";
+      ctx.fillText(agent.name, ax, ay - 18);
+      // Role badge for transfer mode
+      if (agent.isTeacher) {
+        ctx.fillStyle = "rgba(80,220,160,0.6)"; ctx.font = "7px monospace";
+        ctx.fillText("TEACHER", ax, ay + 20);
+      } else if (agent.isTaught) {
+        ctx.fillStyle = "rgba(0,240,255,0.5)"; ctx.font = "7px monospace";
+        ctx.fillText("TAUGHT", ax, ay + 20);
+      } else if (state.isTransfer) {
+        ctx.fillStyle = "rgba(255,100,80,0.5)"; ctx.font = "7px monospace";
+        ctx.fillText("SELF", ax, ay + 20);
+      }
     }
 
     const delivered = state.cargo.filter(c => c.delivered).length;
     ctx.fillStyle = "rgba(0,240,255,0.5)"; ctx.font = "11px monospace"; ctx.textAlign = "left";
-    ctx.fillText(`COORDINATION GRID — TICK ${state.tick}`, 12, CH - 12);
+    const label = state.isTransfer ? "TRANSFER ARENA" : "COORDINATION GRID";
+    ctx.fillText(`${label} — TICK ${state.tick}`, 12, CH - 12);
     ctx.fillText(`Delivered: ${delivered}/${state.cargo.length}`, CW - 150, CH - 12);
     if (state.running) { ctx.fillStyle = "rgba(100,255,100,0.6)"; ctx.fillText("● LIVE", CW - 60, 30); }
   }, []);
@@ -195,13 +268,26 @@ export default function CoordinationEnvironment() {
         if (minD === 0) {
           agent.carrying = nearest.id; nearest.carriedBy = agent.id;
         } else {
+          // Q-table lookup for taught/teacher agents
+          const nearbyAgents = state.agents.filter(a => a.id !== agent.id && Math.abs(a.x - agent.x) + Math.abs(a.y - agent.y) <= 3).length;
+          const sk = `${agent.x},${agent.y}|n:${nearbyAgents}|c:false`;
+          const qEntry = agent.qTable.get(sk);
+
           let nx = agent.x, ny = agent.y;
-          if (nearest.x > agent.x) nx++; else if (nearest.x < agent.x) nx--;
-          else if (nearest.y > agent.y) ny++; else if (nearest.y < agent.y) ny--;
+          if (qEntry && qEntry.value > 0 && Math.random() < 0.7) {
+            // Use Q-table knowledge
+            const dirs: Record<string, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+            const d = dirs[qEntry.action];
+            if (d) { nx = agent.x + d[0]; ny = agent.y + d[1]; }
+          } else {
+            if (nearest.x > agent.x) nx++; else if (nearest.x < agent.x) nx--;
+            else if (nearest.y > agent.y) ny++; else if (nearest.y < agent.y) ny--;
+          }
 
           const nk = `${nx},${ny}`;
-          if (!occupied.has(nk)) { agent.x = nx; agent.y = ny; agent.totalMoves++; }
-          else { agent.waitTicks++; agent.collisions++; }
+          if (!occupied.has(nk) && nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS) {
+            agent.x = nx; agent.y = ny; agent.totalMoves++;
+          } else { agent.waitTicks++; agent.collisions++; }
         }
       } else {
         const cargo = state.cargo.find(c => c.id === agent.carrying);
@@ -210,22 +296,34 @@ export default function CoordinationEnvironment() {
         if (agent.x === cargo.goalX && agent.y === cargo.goalY) {
           cargo.delivered = true; cargo.carriedBy = null; agent.carrying = null; agent.delivered++;
         } else {
+          const nearbyAgents = state.agents.filter(a => a.id !== agent.id && Math.abs(a.x - agent.x) + Math.abs(a.y - agent.y) <= 3).length;
+          const sk = `${agent.x},${agent.y}|n:${nearbyAgents}|c:true`;
+          const qEntry = agent.qTable.get(sk);
+
           let nx = agent.x, ny = agent.y;
-          if (cargo.goalX > agent.x) nx++; else if (cargo.goalX < agent.x) nx--;
-          else if (cargo.goalY > agent.y) ny++; else if (cargo.goalY < agent.y) ny--;
+          if (qEntry && qEntry.value > 0 && Math.random() < 0.7) {
+            const dirs: Record<string, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+            const d = dirs[qEntry.action];
+            if (d) { nx = agent.x + d[0]; ny = agent.y + d[1]; }
+          } else {
+            if (cargo.goalX > agent.x) nx++; else if (cargo.goalX < agent.x) nx--;
+            else if (cargo.goalY > agent.y) ny++; else if (cargo.goalY < agent.y) ny--;
+          }
 
           const nk = `${nx},${ny}`;
-          if (!occupied.has(nk)) { agent.x = nx; agent.y = ny; cargo.x = nx; cargo.y = ny; agent.totalMoves++; }
-          else { agent.waitTicks++; agent.collisions++; }
+          if (!occupied.has(nk) && nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS) {
+            agent.x = nx; agent.y = ny; cargo.x = nx; cargo.y = ny; agent.totalMoves++;
+          } else { agent.waitTicks++; agent.collisions++; }
         }
       }
 
       occupied.add(`${agent.x},${agent.y}`);
 
+      // Q-table update
       const nearbyAgents = state.agents.filter(a => a.id !== agent.id && Math.abs(a.x - agent.x) + Math.abs(a.y - agent.y) <= 3).length;
       const sk = `${agent.x},${agent.y}|n:${nearbyAgents}|c:${agent.carrying !== null}`;
-      const action = agent.waitTicks > 0 ? "wait" : "move";
-      const reward = action === "move" ? 1 : -0.2;
+      const action = agent.carrying !== null ? "deliver" : "pickup";
+      const reward = action === "deliver" ? 1 : (agent.collisions > 0 ? -0.5 : 0.5);
       const ex = agent.qTable.get(sk);
       agent.qTable.set(sk, { action, value: (ex?.value || 0) * 0.9 + reward * 0.1, visits: (ex?.visits || 0) + 1 });
       if (agent.qTable.size > 300) {
@@ -252,6 +350,13 @@ export default function CoordinationEnvironment() {
       savePattern(pattern); state.patternsFound++;
       setPatterns(prev => [pattern, ...prev].slice(0, 20));
       toast.success(`Pattern: ${pattern.name}`);
+    }
+
+    // Transfer stats tracking
+    if (state.isTransfer && state.tick % 10 === 0) {
+      const taught = state.agents.filter(a => a.isTaught || a.isTeacher).reduce((s, a) => s + a.delivered, 0);
+      const self = state.agents.filter(a => !a.isTaught && !a.isTeacher).reduce((s, a) => s + a.delivered, 0);
+      setTransferStats({ taught, self });
     }
 
     if (state.tick % 10 === 0) {
@@ -281,7 +386,18 @@ export default function CoordinationEnvironment() {
 
   const handleStart = () => { if (!stateRef.current) return; stateRef.current.running = true; setRunning(true); rafRef.current = requestAnimationFrame(gameLoop); };
   const handlePause = () => { if (!stateRef.current) return; stateRef.current.running = false; setRunning(false); if (rafRef.current) cancelAnimationFrame(rafRef.current); };
-  const handleReset = () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); initState(); setRunning(false); };
+  const handleReset = () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); setTransferMode(false); setSelectedPattern(null); initState(); setRunning(false); };
+
+  const startTransfer = (patternId: string) => {
+    const pattern = getPatterns().find(p => p.id === patternId);
+    if (!pattern?.qTable) { toast.error("Pattern has no Q-table data"); return; }
+    const qMap = new Map<string, { action: string; value: number }>();
+    for (const entry of pattern.qTable) { qMap.set(entry.state, { action: entry.action, value: entry.value }); }
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    setSelectedPattern(patternId);
+    initState(qMap);
+    toast.success(`Transfer Arena loaded with "${pattern.name}"`);
+  };
 
   return (
     <div className="min-h-screen" style={{ background: "oklch(0.08 0.01 280)" }}>
@@ -295,9 +411,12 @@ export default function CoordinationEnvironment() {
           <div className="flex items-start justify-between mb-6">
             <div>
               <h1 className="font-display text-2xl sm:text-3xl font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
-                Coordination <span style={{ color: "oklch(0.85 0.18 192)" }}>Grid</span>
+                {transferMode ? "Transfer " : "Coordination "}
+                <span style={{ color: "oklch(0.85 0.18 192)" }}>{transferMode ? "Arena — Coordination" : "Grid"}</span>
               </h1>
-              <p className="text-sm mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>{agentCountInput} agents · {cargoCount} cargo · Swarm coordination</p>
+              <p className="text-sm mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>
+                {transferMode ? "Teacher vs self-taught agents — proving pattern value" : `${agentCountInput} agents · ${cargoCount} cargo · Swarm coordination`}
+              </p>
             </div>
             <div className="flex items-center gap-3">
               <span className="text-xs font-mono px-3 py-1 rounded-full" style={{ background: "oklch(0.12 0.015 280)", color: "oklch(0.85 0.18 192)" }}>TICK {tick}</span>
@@ -310,28 +429,100 @@ export default function CoordinationEnvironment() {
             </div>
           </div>
 
-          {/* Configuration Controls — only when stopped */}
+          {/* Configuration & Transfer Controls — only when stopped */}
           {!running && tick === 0 && (
             <div className="flex flex-wrap items-center gap-4 mb-6">
-              <div className="flex items-center gap-3">
-                <Settings2 className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} />
-                <div className="flex items-center gap-1.5">
-                  <label className="text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>Cargo:</label>
-                  <input type="number" min={1} max={200} value={cargoCount}
-                    onChange={e => setCargoCount(Math.max(1, Math.min(200, parseInt(e.target.value) || 1)))}
-                    className="w-16 px-2 py-1 rounded-lg text-xs font-mono text-center"
-                    style={{ background: "oklch(0.1 0.012 280)", color: "oklch(0.85 0.18 192)", border: "1px solid oklch(0.18 0.02 280)" }}
-                  />
+              {!transferMode && (
+                <div className="flex items-center gap-3">
+                  <Settings2 className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} />
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>Cargo:</label>
+                    <input type="number" min={1} max={200} value={cargoCount}
+                      onChange={e => setCargoCount(Math.max(1, Math.min(200, parseInt(e.target.value) || 1)))}
+                      className="w-16 px-2 py-1 rounded-lg text-xs font-mono text-center"
+                      style={{ background: "oklch(0.1 0.012 280)", color: "oklch(0.85 0.18 192)", border: "1px solid oklch(0.18 0.02 280)" }}
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>Agents:</label>
+                    <input type="number" min={1} max={12} value={agentCountInput}
+                      onChange={e => setAgentCountInput(Math.max(1, Math.min(12, parseInt(e.target.value) || 1)))}
+                      className="w-16 px-2 py-1 rounded-lg text-xs font-mono text-center"
+                      style={{ background: "oklch(0.1 0.012 280)", color: "oklch(0.85 0.18 192)", border: "1px solid oklch(0.18 0.02 280)" }}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <label className="text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>Agents:</label>
-                  <input type="number" min={1} max={12} value={agentCountInput}
-                    onChange={e => setAgentCountInput(Math.max(1, Math.min(12, parseInt(e.target.value) || 1)))}
-                    className="w-16 px-2 py-1 rounded-lg text-xs font-mono text-center"
-                    style={{ background: "oklch(0.1 0.012 280)", color: "oklch(0.85 0.18 192)", border: "1px solid oklch(0.18 0.02 280)" }}
-                  />
+              )}
+              <button onClick={() => { setTransferMode(!transferMode); if (!transferMode) { setSelectedPattern(null); } else { initState(); } }}
+                className="flex items-center gap-2 px-3 py-1 rounded-lg text-xs font-mono transition-all"
+                style={{
+                  background: transferMode ? "oklch(0.75 0.15 160 / 0.15)" : "oklch(0.1 0.012 280)",
+                  color: transferMode ? "oklch(0.75 0.15 160)" : "oklch(0.45 0.015 250)",
+                  border: `1px solid ${transferMode ? "oklch(0.75 0.15 160 / 0.3)" : "oklch(0.18 0.02 280)"}`,
+                }}
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                {transferMode ? "Exit Transfer" : "Transfer Arena"}
+              </button>
+            </div>
+          )}
+
+          {/* Transfer Pattern Selector */}
+          {transferMode && !running && tick === 0 && (
+            <div className="rounded-xl p-4 mb-6" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.75 0.15 160 / 0.3)" }}>
+              <h3 className="text-sm font-semibold mb-3" style={{ color: "oklch(0.75 0.15 160)" }}>
+                <GraduationCap className="w-4 h-4 inline mr-2" />
+                Select a Coordination Pattern to Transfer
+              </h3>
+              {availablePatterns.length === 0 ? (
+                <p className="text-xs" style={{ color: "oklch(0.4 0.015 250)" }}>No transferable coordination patterns found. Run the simulation first to discover patterns with Q-tables.</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {availablePatterns.slice(0, 6).map(p => (
+                    <button key={p.id} onClick={() => startTransfer(p.id)}
+                      className="text-left rounded-lg p-3 transition-all hover:scale-[1.01]"
+                      style={{
+                        background: selectedPattern === p.id ? "oklch(0.75 0.15 160 / 0.1)" : "oklch(0.08 0.01 280)",
+                        border: `1px solid ${selectedPattern === p.id ? "oklch(0.75 0.15 160 / 0.4)" : "oklch(0.15 0.015 280)"}`,
+                      }}
+                    >
+                      <div className="text-xs font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>{p.name}</div>
+                      <div className="text-[10px] mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>
+                        {p.efficiency}% eff · {p.qTable?.length || 0} Q-states
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Transfer Effectiveness Panel */}
+          {stateRef.current?.isTransfer && (
+            <div className="rounded-xl p-4 mb-6" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.75 0.15 160 / 0.3)" }}>
+              <h3 className="text-sm font-semibold mb-3" style={{ color: "oklch(0.75 0.15 160)" }}>Transfer Effectiveness</h3>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="rounded-lg p-3 text-center" style={{ background: "oklch(0.08 0.01 280)" }}>
+                  <div className="text-lg font-bold font-mono" style={{ color: "oklch(0.85 0.18 192)" }}>{transferStats.taught}</div>
+                  <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>Taught Agents (delivered)</div>
+                </div>
+                <div className="rounded-lg p-3 text-center" style={{ background: "oklch(0.08 0.01 280)" }}>
+                  <div className="text-lg font-bold font-mono" style={{ color: "oklch(0.7 0.2 25)" }}>{transferStats.self}</div>
+                  <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>Self-Taught (delivered)</div>
                 </div>
               </div>
+              {transferStats.taught > 0 && transferStats.self >= 0 && (
+                <div className="mt-3 text-center">
+                  <span className="text-xs font-mono px-3 py-1 rounded-full" style={{
+                    background: transferStats.taught > transferStats.self ? "oklch(0.75 0.15 160 / 0.15)" : "oklch(0.7 0.2 25 / 0.15)",
+                    color: transferStats.taught > transferStats.self ? "oklch(0.75 0.15 160)" : "oklch(0.7 0.2 25)",
+                  }}>
+                    {transferStats.taught > transferStats.self
+                      ? `Knowledge transfer advantage: +${transferStats.taught - transferStats.self} deliveries`
+                      : transferStats.taught === transferStats.self ? "Even performance" : "Self-taught leading"}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -364,6 +555,9 @@ export default function CoordinationEnvironment() {
                       <div className="flex items-center gap-2">
                         <div className="w-2 h-2 rounded-full" style={{ background: a.color }} />
                         <span className="text-xs" style={{ color: "oklch(0.7 0.02 250)" }}>{a.name}</span>
+                        {a.isTeacher && <span className="text-[8px] px-1 rounded" style={{ background: "oklch(0.75 0.15 160 / 0.2)", color: "oklch(0.75 0.15 160)" }}>TEACHER</span>}
+                        {a.isTaught && <span className="text-[8px] px-1 rounded" style={{ background: "oklch(0.85 0.18 192 / 0.2)", color: "oklch(0.85 0.18 192)" }}>TAUGHT</span>}
+                        {!a.isTeacher && !a.isTaught && stateRef.current?.isTransfer && <span className="text-[8px] px-1 rounded" style={{ background: "oklch(0.7 0.2 25 / 0.2)", color: "oklch(0.7 0.2 25)" }}>SELF</span>}
                       </div>
                       <span className="text-xs font-mono" style={{ color: "oklch(0.85 0.18 192)" }}>{a.delivered} delivered</span>
                     </div>
