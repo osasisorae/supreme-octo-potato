@@ -9,7 +9,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   Play, Pause, RotateCcw, Eye, Brain, Sparkles, TrendingUp,
-  Zap, CheckCircle, GraduationCap, Shuffle, ArrowRight, Download,
+  Zap, CheckCircle, GraduationCap, Shuffle, ArrowRight, Download, ArrowLeft,
 } from "lucide-react";
 import { toast } from "sonner";
 import { detectPatterns, updateAgentQTable, encodeState, type AgentState } from "@/lib/patternDetector";
@@ -787,6 +787,9 @@ export default function Simulation() {
 
       <div className="relative z-10 pt-20 pb-8">
         <div className="container">
+          <div className="flex items-center gap-3 mb-4">
+            <Link href="/simulation"><span className="flex items-center gap-1 text-sm" style={{ color: "oklch(0.85 0.18 192)" }}><ArrowLeft className="w-4 h-4" /> Back to Environments</span></Link>
+          </div>
           {/* Header */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
             <div>

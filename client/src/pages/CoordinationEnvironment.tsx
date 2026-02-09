@@ -1,0 +1,386 @@
+/*
+ * Design: Bioluminescent Data — Organic Futurism
+ * Multi-Agent Coordination Grid: Agents coordinate to move cargo without collisions
+ * Maps to swarm robotics and warehouse fleet coordination
+ */
+import Navigation from "@/components/Navigation";
+import ParticleField from "@/components/ParticleField";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { Play, Pause, RotateCcw, Users, ArrowLeft, Sparkles, Zap } from "lucide-react";
+import { toast } from "sonner";
+import { savePattern, getNextPatternNumber, saveRun, type DiscoveredPattern } from "@/lib/patternStore";
+import { Link } from "wouter";
+
+const CW = 640, CH = 440, GRID = 40, MAX_TICK = 2000, TICK_INT = 2, RENDER_EVERY = 2;
+const COLS = Math.floor(CW / GRID), ROWS = Math.floor(CH / GRID);
+
+interface Cargo { id: number; x: number; y: number; goalX: number; goalY: number; delivered: boolean; carriedBy: number | null; color: string; rgb: string; }
+interface CoordAgent {
+  id: number; name: string; color: string; rgb: string;
+  x: number; y: number; carrying: number | null;
+  delivered: number; collisions: number; waitTicks: number; totalMoves: number;
+  qTable: Map<string, { action: string; value: number; visits: number }>;
+}
+
+function createCargo(n: number): Cargo[] {
+  const colors = [
+    { c: "oklch(0.78 0.16 75)", r: "255,180,50" },
+    { c: "oklch(0.7 0.2 25)", r: "255,100,80" },
+    { c: "oklch(0.65 0.22 285)", r: "180,120,255" },
+    { c: "oklch(0.7 0.18 150)", r: "80,220,140" },
+  ];
+  return Array.from({ length: n }, (_, i) => {
+    const col = colors[i % colors.length];
+    return {
+      id: i, x: 1 + Math.floor(Math.random() * (COLS / 2 - 2)), y: 1 + Math.floor(Math.random() * (ROWS - 2)),
+      goalX: Math.floor(COLS / 2) + 1 + Math.floor(Math.random() * (COLS / 2 - 2)), goalY: 1 + Math.floor(Math.random() * (ROWS - 2)),
+      delivered: false, carriedBy: null, color: col.c, rgb: col.r,
+    };
+  });
+}
+
+function createCoordAgents(n: number): CoordAgent[] {
+  const cols = [
+    { c: "oklch(0.85 0.18 192)", r: "0,240,255" },
+    { c: "oklch(0.65 0.22 285)", r: "180,120,255" },
+    { c: "oklch(0.78 0.16 75)", r: "255,180,50" },
+    { c: "oklch(0.7 0.2 25)", r: "255,100,80" },
+    { c: "oklch(0.7 0.18 150)", r: "80,220,140" },
+    { c: "oklch(0.8 0.15 330)", r: "255,140,200" },
+  ];
+  return Array.from({ length: n }, (_, i) => ({
+    id: i, name: `Bot-${String.fromCharCode(65 + i)}`, color: cols[i % cols.length].c, rgb: cols[i % cols.length].r,
+    x: Math.floor(COLS / 2), y: 1 + Math.floor(i * (ROWS - 2) / n),
+    carrying: null, delivered: 0, collisions: 0, waitTicks: 0, totalMoves: 0,
+    qTable: new Map(),
+  }));
+}
+
+function detectCoordPatterns(agents: CoordAgent[], totalCargo: number, tick: number, fired: Set<string>) {
+  const totalDelivered = agents.reduce((s, a) => s + a.delivered, 0);
+  const totalCollisions = agents.reduce((s, a) => s + a.collisions, 0);
+
+  for (const pct of [0.25, 0.5, 0.75, 1.0]) {
+    const k = `coord-${pct}`;
+    if (totalDelivered / totalCargo >= pct && !fired.has(k)) {
+      fired.add(k);
+      const p = Math.round(pct * 100);
+      return {
+        name: pct >= 1.0 ? "Fleet Coordination Mastery" : `${p}% Fleet Delivery`,
+        desc: `Fleet delivered ${totalDelivered}/${totalCargo} cargo in ${tick} ticks with ${totalCollisions} collisions. ${pct >= 0.75 ? "High-efficiency swarm coordination suitable for warehouse fleet transfer." : "Developing multi-agent coordination heuristics."}`,
+        type: "Strategy" as const, eff: Math.round(50 + pct * 40 + (totalCollisions < 5 ? 10 : 0)),
+        trigger: `${p}% delivered at tick ${tick}`, agentName: "Fleet", agentRgb: "0,240,255",
+      };
+    }
+  }
+
+  const zk = `zero-col`;
+  if (totalDelivered >= 3 && totalCollisions === 0 && !fired.has(zk)) {
+    fired.add(zk);
+    return {
+      name: "Collision-Free Coordination", desc: `Fleet delivered ${totalDelivered} cargo with zero inter-agent collisions. Perfect spatial awareness for swarm robotics.`,
+      type: "Strategy" as const, eff: Math.round(90 + Math.random() * 8),
+      trigger: `${totalDelivered} delivered, 0 collisions`, agentName: "Fleet", agentRgb: "0,240,255",
+    };
+  }
+
+  for (const agent of agents) {
+    const ak = `star:${agent.id}`;
+    if (agent.delivered >= 3 && agent.collisions === 0 && !fired.has(ak)) {
+      fired.add(ak);
+      return {
+        name: "Star Courier", desc: `${agent.name} delivered ${agent.delivered} cargo with zero collisions and ${agent.waitTicks} wait ticks. Efficient individual coordination within swarm.`,
+        type: "Optimization" as const, eff: Math.round(85 + Math.random() * 12),
+        trigger: `${agent.name}: ${agent.delivered} delivered, 0 collisions`, agentName: agent.name, agentRgb: agent.rgb,
+      };
+    }
+  }
+
+  return null;
+}
+
+export default function CoordinationEnvironment() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [running, setRunning] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [patterns, setPatterns] = useState<DiscoveredPattern[]>([]);
+  const [agentStats, setAgentStats] = useState<CoordAgent[]>([]);
+  const [cargoStats, setCargoStats] = useState({ total: 0, delivered: 0 });
+
+  const stateRef = useRef<{
+    cargo: Cargo[]; agents: CoordAgent[]; tick: number; running: boolean;
+    firedSet: Set<string>; frameCount: number; runId: string; patternsFound: number;
+  } | null>(null);
+  const rafRef = useRef(0);
+
+  const initState = useCallback(() => {
+    const cargo = createCargo(8);
+    const agents = createCoordAgents(6);
+    stateRef.current = { cargo, agents, tick: 0, running: false, firedSet: new Set(), frameCount: 0, runId: `run-${Date.now()}`, patternsFound: 0 };
+    setTick(0); setPatterns([]); setAgentStats([...agents]); setCargoStats({ total: cargo.length, delivered: 0 });
+    drawFrame();
+  }, []);
+
+  const drawFrame = useCallback(() => {
+    const canvas = canvasRef.current; const state = stateRef.current;
+    if (!canvas || !state) return;
+    const ctx = canvas.getContext("2d"); if (!ctx) return;
+
+    ctx.fillStyle = "rgba(8,8,20,1)"; ctx.fillRect(0, 0, CW, CH);
+    ctx.strokeStyle = "rgba(0,240,255,0.04)"; ctx.lineWidth = 0.5;
+    for (let x = 0; x <= CW; x += GRID) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CH); ctx.stroke(); }
+    for (let y = 0; y <= CH; y += GRID) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CW, y); ctx.stroke(); }
+
+    ctx.strokeStyle = "rgba(255,255,255,0.08)"; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(CW / 2, 0); ctx.lineTo(CW / 2, CH); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.font = "9px monospace"; ctx.textAlign = "center";
+    ctx.fillText("PICKUP ZONE", CW / 4, 16); ctx.fillText("DELIVERY ZONE", CW * 3 / 4, 16);
+
+    for (const c of state.cargo) {
+      if (c.delivered) continue;
+      const gx = c.goalX * GRID + GRID / 2; const gy = c.goalY * GRID + GRID / 2;
+      ctx.strokeStyle = `rgba(${c.rgb},0.3)`; ctx.lineWidth = 1; ctx.setLineDash([2, 2]);
+      ctx.beginPath(); ctx.roundRect(gx - 10, gy - 10, 20, 20, 3); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    for (const c of state.cargo) {
+      if (c.delivered || c.carriedBy !== null) continue;
+      const cx = c.x * GRID + GRID / 2; const cy = c.y * GRID + GRID / 2;
+      ctx.fillStyle = `rgba(${c.rgb},0.7)`; ctx.shadowColor = `rgba(${c.rgb},0.4)`; ctx.shadowBlur = 6;
+      ctx.beginPath(); ctx.roundRect(cx - 8, cy - 8, 16, 16, 3); ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    for (const agent of state.agents) {
+      const ax = agent.x * GRID + GRID / 2; const ay = agent.y * GRID + GRID / 2;
+      ctx.fillStyle = `rgba(${agent.rgb},0.2)`; ctx.strokeStyle = `rgba(${agent.rgb},0.6)`; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(ax, ay, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.shadowColor = `rgba(${agent.rgb},0.5)`; ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(ax, ay, 5, 0, Math.PI * 2); ctx.fillStyle = `rgba(${agent.rgb},0.9)`; ctx.fill();
+      ctx.shadowBlur = 0;
+      if (agent.carrying !== null) {
+        const cargo = state.cargo.find(c => c.id === agent.carrying);
+        if (cargo) { ctx.fillStyle = `rgba(${cargo.rgb},0.8)`; ctx.beginPath(); ctx.roundRect(ax - 4, ay - 4, 8, 8, 2); ctx.fill(); }
+      }
+      ctx.fillStyle = `rgba(${agent.rgb},0.5)`; ctx.font = "8px monospace"; ctx.textAlign = "center";
+      ctx.fillText(agent.name, ax, ay - 16);
+    }
+
+    const delivered = state.cargo.filter(c => c.delivered).length;
+    ctx.fillStyle = "rgba(0,240,255,0.5)"; ctx.font = "11px monospace"; ctx.textAlign = "left";
+    ctx.fillText(`COORDINATION GRID — TICK ${state.tick}`, 12, CH - 12);
+    ctx.fillText(`Delivered: ${delivered}/${state.cargo.length}`, CW - 150, CH - 12);
+    if (state.running) { ctx.fillStyle = "rgba(100,255,100,0.6)"; ctx.fillText("● LIVE", CW - 60, 30); }
+  }, []);
+
+  const stepSimulation = useCallback(() => {
+    const state = stateRef.current; if (!state) return;
+    state.tick++;
+
+    const occupied = new Set(state.agents.map(a => `${a.x},${a.y}`));
+
+    for (const agent of state.agents) {
+      occupied.delete(`${agent.x},${agent.y}`);
+
+      if (agent.carrying === null) {
+        const available = state.cargo.filter(c => !c.delivered && c.carriedBy === null);
+        if (available.length === 0) { agent.waitTicks++; occupied.add(`${agent.x},${agent.y}`); continue; }
+        let nearest = available[0]; let minD = Infinity;
+        for (const c of available) { const d = Math.abs(c.x - agent.x) + Math.abs(c.y - agent.y); if (d < minD) { minD = d; nearest = c; } }
+
+        if (minD === 0) {
+          agent.carrying = nearest.id; nearest.carriedBy = agent.id;
+        } else {
+          let nx = agent.x, ny = agent.y;
+          if (nearest.x > agent.x) nx++; else if (nearest.x < agent.x) nx--;
+          else if (nearest.y > agent.y) ny++; else if (nearest.y < agent.y) ny--;
+
+          const nk = `${nx},${ny}`;
+          if (!occupied.has(nk)) { agent.x = nx; agent.y = ny; agent.totalMoves++; }
+          else { agent.waitTicks++; agent.collisions++; }
+        }
+      } else {
+        const cargo = state.cargo.find(c => c.id === agent.carrying);
+        if (!cargo) { agent.carrying = null; occupied.add(`${agent.x},${agent.y}`); continue; }
+
+        if (agent.x === cargo.goalX && agent.y === cargo.goalY) {
+          cargo.delivered = true; cargo.carriedBy = null; agent.carrying = null; agent.delivered++;
+        } else {
+          let nx = agent.x, ny = agent.y;
+          if (cargo.goalX > agent.x) nx++; else if (cargo.goalX < agent.x) nx--;
+          else if (cargo.goalY > agent.y) ny++; else if (cargo.goalY < agent.y) ny--;
+
+          const nk = `${nx},${ny}`;
+          if (!occupied.has(nk)) { agent.x = nx; agent.y = ny; cargo.x = nx; cargo.y = ny; agent.totalMoves++; }
+          else { agent.waitTicks++; agent.collisions++; }
+        }
+      }
+
+      occupied.add(`${agent.x},${agent.y}`);
+
+      const nearbyAgents = state.agents.filter(a => a.id !== agent.id && Math.abs(a.x - agent.x) + Math.abs(a.y - agent.y) <= 3).length;
+      const sk = `${agent.x},${agent.y}|n:${nearbyAgents}|c:${agent.carrying !== null}`;
+      const action = agent.waitTicks > 0 ? "wait" : "move";
+      const reward = action === "move" ? 1 : -0.2;
+      const ex = agent.qTable.get(sk);
+      agent.qTable.set(sk, { action, value: (ex?.value || 0) * 0.9 + reward * 0.1, visits: (ex?.visits || 0) + 1 });
+      if (agent.qTable.size > 300) {
+        const entries = Array.from(agent.qTable.entries()).sort((a, b) => b[1].visits - a[1].visits);
+        agent.qTable = new Map(entries.slice(0, 250));
+      }
+    }
+
+    const pr = detectCoordPatterns(state.agents, state.cargo.length, state.tick, state.firedSet);
+    if (pr) {
+      const num = getNextPatternNumber();
+      const bestAgent = state.agents.reduce((best, a) => a.delivered > best.delivered ? a : best, state.agents[0]);
+      const qEntries = Array.from(bestAgent.qTable.entries()).map(([s, v]) => ({ state: s, action: v.action, value: Math.round(v.value * 1000) / 1000, visits: v.visits })).sort((a, b) => b.visits - a.visits).slice(0, 500);
+      const pattern: DiscoveredPattern = {
+        id: `SP-${String(num).padStart(3, "0")}`, name: pr.name, description: pr.desc, type: pr.type,
+        efficiency: pr.eff, discovererAgent: pr.agentName, discovererColor: pr.agentRgb,
+        environment: "Coordination Grid", triggerCondition: pr.trigger,
+        discoveredAt: Date.now(), simulationTick: state.tick, uses: 0, remixes: 0,
+        surgePrice: Math.round(pr.eff * 10 + Math.random() * 250), priceChange: Math.round((Math.random() * 30 - 5) * 10) / 10,
+        qTable: qEntries.length > 0 ? qEntries : undefined,
+        mazeConfig: { cols: COLS, rows: ROWS },
+        transferStats: { sourceEfficiency: pr.eff },
+      };
+      savePattern(pattern); state.patternsFound++;
+      setPatterns(prev => [pattern, ...prev].slice(0, 20));
+      toast.success(`Pattern: ${pattern.name}`);
+    }
+
+    if (state.tick % 10 === 0) {
+      setAgentStats([...state.agents]);
+      setCargoStats({ total: state.cargo.length, delivered: state.cargo.filter(c => c.delivered).length });
+    }
+    setTick(state.tick);
+
+    const allDone = state.cargo.every(c => c.delivered);
+    if (allDone || state.tick >= MAX_TICK) {
+      state.running = false; setRunning(false);
+      saveRun({ id: state.runId, environment: "Coordination Grid", startedAt: Date.now() - state.tick * 16, endedAt: Date.now(), totalTicks: state.tick, patternsDiscovered: state.patternsFound,
+        agentStats: state.agents.map(a => ({ name: a.name, color: a.rgb, cellsExplored: a.totalMoves, efficiency: Math.round((a.delivered / Math.max(1, a.delivered + a.collisions)) * 100), reachedGoal: a.delivered > 0, patternsFound: 0 })) });
+      toast.info(allDone ? "All cargo delivered!" : "Auto-paused at tick 2000");
+    }
+  }, []);
+
+  const gameLoop = useCallback(() => {
+    const state = stateRef.current; if (!state || !state.running) return;
+    state.frameCount++;
+    for (let i = 0; i < TICK_INT; i++) { if (!state.running) break; stepSimulation(); }
+    if (state.frameCount % RENDER_EVERY === 0) drawFrame();
+    rafRef.current = requestAnimationFrame(gameLoop);
+  }, [stepSimulation, drawFrame]);
+
+  useEffect(() => { initState(); return () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); }; }, [initState]);
+
+  const handleStart = () => { if (!stateRef.current) return; stateRef.current.running = true; setRunning(true); rafRef.current = requestAnimationFrame(gameLoop); };
+  const handlePause = () => { if (!stateRef.current) return; stateRef.current.running = false; setRunning(false); if (rafRef.current) cancelAnimationFrame(rafRef.current); };
+  const handleReset = () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); initState(); setRunning(false); };
+
+  return (
+    <div className="min-h-screen" style={{ background: "oklch(0.08 0.01 280)" }}>
+      <Navigation />
+      <ParticleField className="opacity-15" />
+      <div className="relative z-10 pt-24 pb-16">
+        <div className="container">
+          <div className="flex items-center gap-3 mb-6">
+            <Link href="/simulation"><span className="flex items-center gap-1 text-sm" style={{ color: "oklch(0.85 0.18 192)" }}><ArrowLeft className="w-4 h-4" /> Back to Environments</span></Link>
+          </div>
+          <div className="flex items-start justify-between mb-6">
+            <div>
+              <h1 className="font-display text-2xl sm:text-3xl font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
+                Coordination <span style={{ color: "oklch(0.85 0.18 192)" }}>Grid</span>
+              </h1>
+              <p className="text-sm mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>6 agents · 8 cargo · Swarm coordination</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-mono px-3 py-1 rounded-full" style={{ background: "oklch(0.12 0.015 280)", color: "oklch(0.85 0.18 192)" }}>TICK {tick}</span>
+              {running ? (
+                <button onClick={handlePause} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium" style={{ background: "oklch(0.85 0.18 192 / 0.15)", color: "oklch(0.85 0.18 192)", border: "1px solid oklch(0.85 0.18 192 / 0.3)" }}><Pause className="w-4 h-4" /> Pause</button>
+              ) : (
+                <button onClick={handleStart} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium" style={{ background: "oklch(0.85 0.18 192 / 0.15)", color: "oklch(0.85 0.18 192)", border: "1px solid oklch(0.85 0.18 192 / 0.3)" }}><Play className="w-4 h-4" /> Start</button>
+              )}
+              <button onClick={handleReset} className="p-2 rounded-lg" style={{ color: "oklch(0.5 0.02 250)" }}><RotateCcw className="w-4 h-4" /></button>
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-[1fr_320px] gap-6">
+            <div className="rounded-xl overflow-hidden" style={{ background: "oklch(0.06 0.01 280)", border: "1px solid oklch(0.15 0.02 280)" }}>
+              <canvas ref={canvasRef} width={CW} height={CH} className="w-full" style={{ imageRendering: "auto" }} />
+              <div className="flex items-center justify-between px-4 py-2" style={{ borderTop: "1px solid oklch(0.12 0.015 280)" }}>
+                <div className="flex items-center gap-3">
+                  {agentStats.slice(0, 4).map(a => (
+                    <div key={a.id} className="flex items-center gap-1.5 text-xs">
+                      <div className="w-2 h-2 rounded-full" style={{ background: a.color }} />
+                      <span style={{ color: "oklch(0.6 0.02 250)" }}>{a.name}</span>
+                      <span className="font-mono" style={{ color: "oklch(0.85 0.18 192)" }}>{a.delivered}</span>
+                    </div>
+                  ))}
+                </div>
+                <span className="text-xs font-mono" style={{ color: "oklch(0.7 0.18 150)" }}>{cargoStats.delivered}/{cargoStats.total} delivered</span>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div className="rounded-xl p-4" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.18 0.02 280)" }}>
+                <div className="flex items-center gap-2 mb-3">
+                  <Users className="w-4 h-4" style={{ color: "oklch(0.85 0.18 192)" }} />
+                  <h3 className="text-sm font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>Fleet Performance</h3>
+                </div>
+                {agentStats.map(a => (
+                  <div key={a.id} className="mb-2.5 last:mb-0">
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-2">
+                        <div className="w-2 h-2 rounded-full" style={{ background: a.color }} />
+                        <span className="text-xs" style={{ color: "oklch(0.7 0.02 250)" }}>{a.name}</span>
+                      </div>
+                      <span className="text-xs font-mono" style={{ color: "oklch(0.85 0.18 192)" }}>{a.delivered} delivered</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>{a.totalMoves} moves · {a.collisions} col · {a.waitTicks} waits</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl p-4" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.18 0.02 280)" }}>
+                <div className="flex items-center gap-2 mb-3">
+                  <Sparkles className="w-4 h-4" style={{ color: "oklch(0.85 0.18 192)" }} />
+                  <h3 className="text-sm font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>
+                    Discovered Patterns <span className="ml-2 text-xs font-mono px-1.5 py-0.5 rounded" style={{ background: "oklch(0.15 0.015 280)", color: "oklch(0.85 0.18 192)" }}>{patterns.length}</span>
+                  </h3>
+                </div>
+                {patterns.length === 0 ? (
+                  <div className="text-center py-6">
+                    <Zap className="w-5 h-5 mx-auto mb-2" style={{ color: "oklch(0.3 0.02 250)" }} />
+                    <p className="text-xs" style={{ color: "oklch(0.4 0.015 250)" }}>Start the simulation to discover coordination patterns.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1">
+                    {patterns.map(p => (
+                      <div key={p.id} className="rounded-lg p-3" style={{ background: "oklch(0.08 0.01 280)", border: "1px solid oklch(0.15 0.015 280)" }}>
+                        <div className="flex items-start justify-between mb-1">
+                          <span className="text-xs font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>
+                            {p.name}
+                            {p.qTable && <span className="ml-1.5 text-[9px] px-1 py-0.5 rounded font-mono" style={{ background: "oklch(0.85 0.18 192 / 0.15)", color: "oklch(0.85 0.18 192)" }}>Q-TABLE</span>}
+                          </span>
+                          <span className="text-[10px] font-mono" style={{ color: "oklch(0.7 0.18 150)" }}>↑{p.efficiency}%</span>
+                        </div>
+                        <p className="text-[10px] leading-relaxed mb-1.5" style={{ color: "oklch(0.45 0.015 250)" }}>{p.description.slice(0, 120)}...</p>
+                        <Link href={`/pattern/${p.id}`}><span className="text-[10px]" style={{ color: "oklch(0.85 0.18 192)" }}>View Details →</span></Link>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
