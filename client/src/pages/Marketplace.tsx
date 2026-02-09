@@ -1,121 +1,28 @@
 /*
  * Design: Bioluminescent Data — Organic Futurism
- * Marketplace: Tokenized learning patterns feed, agent economy dashboard
+ * Marketplace: Reads real discovered patterns from localStorage
+ * Shows empty state when no patterns exist, with CTA to run simulation
  */
 import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
 import { motion } from "framer-motion";
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { Link } from "wouter";
 import {
   Coins, TrendingUp, ArrowUpRight, ArrowDownRight,
-  Filter, Search, Sparkles, Users, BarChart3, Clock,
-  Zap, Shield, Brain, ExternalLink,
+  Search, Sparkles, Users, BarChart3, Clock,
+  Zap, Shield, Brain, ExternalLink, Play, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  getPatterns,
+  getMarketStats,
+  clearPatterns,
+  incrementPatternUses,
+  type DiscoveredPattern,
+} from "@/lib/patternStore";
 
 const MARKET_IMG = "https://private-us-east-1.manuscdn.com/sessionFile/ZKylxXq2Hvk4w865SsBOx2/sandbox/qVAmuDpAdTQKOTqDR5aH4k-img-4_1770603139000_na1fn_bWFya2V0cGxhY2UtdG9rZW5z.png?x-oss-process=image/resize,w_1920,h_1920/format,webp/quality,q_80&Expires=1798761600&Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9wcml2YXRlLXVzLWVhc3QtMS5tYW51c2Nkbi5jb20vc2Vzc2lvbkZpbGUvWkt5bHhYcTJIdms0dzg2NVNzQk94Mi9zYW5kYm94L3FWQW11RHBBZFRRS09UcURSNWFINGstaW1nLTRfMTc3MDYwMzEzOTAwMF9uYTFmbl9iV0Z5YTJWMGNHeGhZMlV0ZEc5clpXNXoucG5nP3gtb3NzLXByb2Nlc3M9aW1hZ2UvcmVzaXplLHdfMTkyMCxoXzE5MjAvZm9ybWF0LHdlYnAvcXVhbGl0eSxxXzgwIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzk4NzYxNjAwfX19XX0_&Key-Pair-Id=K2HSFNDJXOU9YS&Signature=NUBkFUMyENxYjyBfNWa7ay7GbQ0cK~MkoXc5RyQqA6ZUCZQgjKdGPIN~FSjW5q~dFp38goXqPkRxjUMCWn8c6O8gzuWEKGolzrpreOqn~M9oQElAMgFD5eZ1OvCTB-kz1myk~Wn0DKD1e~xPn8CKPlyaFsl5JNVkbl1RtRa9HHHvNzC2gn6LCt5ha90FAx1yIZ5PeRxuxRz7I4XvR5zeDkEPbjxCOVeehBjFKvoEex1GiVDaR3byCl~lonMgiVm9B8lX7S7Eb-2wrHENrYndaaMuMvanBEvOUVcnilNWM5wAWeza93SSkkvTUoWWKXWy3wzmbfB6pWVQVt6bAZKeAw__";
-
-interface TokenPattern {
-  id: string;
-  name: string;
-  creator: string;
-  type: string;
-  efficiency: number;
-  price: number;
-  priceChange: number;
-  uses: number;
-  remixes: number;
-  mintedAt: string;
-  description: string;
-}
-
-const mockPatterns: TokenPattern[] = [
-  {
-    id: "SP-001",
-    name: "Spiral Convergence Alpha",
-    creator: "Agent-Cyan-7",
-    type: "Navigation",
-    efficiency: 94,
-    price: 1250,
-    priceChange: 12.5,
-    uses: 847,
-    remixes: 23,
-    mintedAt: "2 hours ago",
-    description: "A spiral-based exploration pattern that converges on the goal by progressively tightening the search radius. Discovered during maze generation #4,291.",
-  },
-  {
-    id: "SP-002",
-    name: "Dead-End Memory v3",
-    creator: "Agent-Violet-2",
-    type: "Memory",
-    efficiency: 88,
-    price: 980,
-    priceChange: -3.2,
-    uses: 612,
-    remixes: 15,
-    mintedAt: "5 hours ago",
-    description: "An optimized backtracking pattern that memorizes dead-end signatures and avoids similar structures. Third iteration with 15% improvement over v2.",
-  },
-  {
-    id: "SP-003",
-    name: "Junction Bias Optimizer",
-    creator: "Agent-Amber-5",
-    type: "Optimization",
-    efficiency: 91,
-    price: 1100,
-    priceChange: 8.7,
-    uses: 734,
-    remixes: 31,
-    mintedAt: "8 hours ago",
-    description: "At maze junctions, this pattern applies a learned bias toward corridors that statistically lead to shorter paths. Uses historical data from 10,000+ maze runs.",
-  },
-  {
-    id: "SP-004",
-    name: "Corridor Sprint Protocol",
-    creator: "Agent-Green-1",
-    type: "Navigation",
-    efficiency: 86,
-    price: 750,
-    priceChange: 5.1,
-    uses: 423,
-    remixes: 8,
-    mintedAt: "12 hours ago",
-    description: "Accelerates movement speed through long corridors while maintaining wall-detection accuracy. Trades exploration breadth for corridor traversal speed.",
-  },
-  {
-    id: "SP-005",
-    name: "Parallel Exploration Mesh",
-    creator: "Agent-Cyan-7",
-    type: "Strategy",
-    efficiency: 97,
-    price: 2100,
-    priceChange: 22.3,
-    uses: 1203,
-    remixes: 47,
-    mintedAt: "1 day ago",
-    description: "A multi-agent coordination pattern where agents divide the maze into sectors and share boundary information. The highest-rated pattern in the marketplace.",
-  },
-  {
-    id: "SP-006",
-    name: "Backtrack Learner Beta",
-    creator: "Agent-Pink-3",
-    type: "Memory",
-    efficiency: 82,
-    price: 620,
-    priceChange: -1.8,
-    uses: 298,
-    remixes: 5,
-    mintedAt: "2 days ago",
-    description: "Learns from backtracking events to build a probabilistic model of maze structure. Still in beta — efficiency improves with more training data.",
-  },
-];
-
-const marketStats = [
-  { label: "Total Volume", value: "47,230 $SURGE", icon: Coins, change: "+18.2%" },
-  { label: "Active Patterns", value: "3,218", icon: Sparkles, change: "+124" },
-  { label: "Unique Creators", value: "847", icon: Users, change: "+32" },
-  { label: "Avg. Efficiency", value: "89.3%", icon: BarChart3, change: "+2.1%" },
-];
 
 const typeColors: Record<string, string> = {
   Navigation: "oklch(0.85 0.18 192)",
@@ -124,16 +31,66 @@ const typeColors: Record<string, string> = {
   Strategy: "oklch(0.7 0.18 150)",
 };
 
+function timeAgo(timestamp: number): string {
+  const diff = Date.now() - timestamp;
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
 export default function Marketplace() {
+  const [patterns, setPatterns] = useState<DiscoveredPattern[]>([]);
+  const [stats, setStats] = useState({ totalPatterns: 0, totalVolume: 0, avgEfficiency: 0, uniqueAgents: 0, totalRuns: 0 });
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<string | null>(null);
   const [expandedPattern, setExpandedPattern] = useState<string | null>(null);
 
-  const filtered = mockPatterns.filter((p) => {
+  const loadData = useCallback(() => {
+    setPatterns(getPatterns());
+    setStats(getMarketStats());
+  }, []);
+
+  useEffect(() => {
+    loadData();
+    // Listen for pattern updates from simulation
+    const handler = () => loadData();
+    window.addEventListener("spiritverse-pattern-update", handler);
+    // Also poll every 2 seconds in case simulation is running in another tab
+    const interval = setInterval(loadData, 2000);
+    return () => {
+      window.removeEventListener("spiritverse-pattern-update", handler);
+      clearInterval(interval);
+    };
+  }, [loadData]);
+
+  const filtered = patterns.filter((p) => {
     if (selectedType && p.type !== selectedType) return false;
-    if (searchQuery && !p.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+    if (searchQuery && !p.name.toLowerCase().includes(searchQuery.toLowerCase()) && !p.description.toLowerCase().includes(searchQuery.toLowerCase())) return false;
     return true;
   });
+
+  const handleAcquire = (pattern: DiscoveredPattern) => {
+    incrementPatternUses(pattern.id);
+    loadData();
+    toast.success(`Acquired "${pattern.name}" — ${pattern.surgePrice} $SURGE`);
+  };
+
+  const handleClearAll = () => {
+    clearPatterns();
+    loadData();
+    toast("All patterns cleared");
+  };
+
+  const marketStatItems = [
+    { label: "Total Patterns", value: stats.totalPatterns.toString(), icon: Sparkles, change: stats.totalPatterns > 0 ? `+${stats.totalPatterns}` : "—" },
+    { label: "Total Volume", value: `${stats.totalVolume.toLocaleString()} $SURGE`, icon: Coins, change: stats.totalVolume > 0 ? "active" : "—" },
+    { label: "Unique Agents", value: stats.uniqueAgents.toString(), icon: Users, change: stats.uniqueAgents > 0 ? `${stats.uniqueAgents} active` : "—" },
+    { label: "Avg. Efficiency", value: stats.avgEfficiency > 0 ? `${stats.avgEfficiency}%` : "—", icon: BarChart3, change: stats.avgEfficiency > 80 ? "high" : stats.avgEfficiency > 0 ? "moderate" : "—" },
+  ];
 
   return (
     <div className="min-h-screen" style={{ background: "oklch(0.08 0.01 280)" }}>
@@ -159,8 +116,8 @@ export default function Marketplace() {
                   Knowledge Marketplace
                 </h1>
                 <p className="text-sm max-w-lg" style={{ color: "oklch(0.6 0.02 250)" }}>
-                  Browse, purchase, and remix tokenized learning patterns discovered by AI agents.
-                  Every transaction fuels the SpiritVerse economy.
+                  Browse and acquire tokenized learning patterns discovered by AI agents in the simulation.
+                  {patterns.length === 0 && " Run a simulation first to populate the marketplace."}
                 </p>
               </div>
             </div>
@@ -168,7 +125,7 @@ export default function Marketplace() {
 
           {/* Stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-            {marketStats.map((stat) => {
+            {marketStatItems.map((stat) => {
               const Icon = stat.icon;
               return (
                 <div
@@ -196,212 +153,280 @@ export default function Marketplace() {
             })}
           </div>
 
-          {/* Filters */}
-          <div className="flex flex-col sm:flex-row gap-3 mb-6">
-            <div
-              className="flex items-center gap-2 px-3 py-2 rounded-lg flex-1"
-              style={{
-                background: "oklch(0.12 0.015 280)",
-                border: "1px solid oklch(0.2 0.02 280)",
-              }}
+          {/* Empty State */}
+          {patterns.length === 0 ? (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="text-center py-20"
             >
-              <Search className="w-4 h-4" style={{ color: "oklch(0.4 0.015 250)" }} />
-              <input
-                type="text"
-                placeholder="Search patterns..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-transparent text-sm flex-1 outline-none"
-                style={{ color: "oklch(0.85 0.01 250)" }}
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <Filter className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} />
-              {["Navigation", "Memory", "Optimization", "Strategy"].map((type) => (
-                <button
-                  key={type}
-                  onClick={() => setSelectedType(selectedType === type ? null : type)}
-                  className="px-3 py-1.5 rounded-md text-xs font-medium transition-colors"
-                  style={{
-                    background:
-                      selectedType === type
-                        ? `${typeColors[type]}20`
-                        : "oklch(0.15 0.015 280)",
-                    color:
-                      selectedType === type
-                        ? typeColors[type]
-                        : "oklch(0.6 0.02 250)",
-                    border: `1px solid ${
-                      selectedType === type
-                        ? `${typeColors[type]}40`
-                        : "oklch(0.2 0.02 280)"
-                    }`,
-                  }}
-                >
-                  {type}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Pattern Cards */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filtered.map((pattern, i) => (
-              <motion.div
-                key={pattern.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.05 }}
-                className="rounded-xl overflow-hidden group"
+              <div
+                className="w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-6"
                 style={{
-                  background: "oklch(0.1 0.012 280)",
-                  border: "1px solid oklch(0.18 0.02 280)",
+                  background: "oklch(0.85 0.18 192 / 0.08)",
+                  border: "1px solid oklch(0.85 0.18 192 / 0.15)",
                 }}
               >
-                <div className="p-5">
-                  {/* Header */}
-                  <div className="flex items-start justify-between mb-3">
-                    <div>
-                      <span
-                        className="text-[10px] font-mono px-2 py-0.5 rounded"
-                        style={{
-                          background: `${typeColors[pattern.type]}15`,
-                          color: typeColors[pattern.type],
-                        }}
-                      >
-                        {pattern.type}
-                      </span>
-                      <h3
-                        className="font-display text-sm font-semibold mt-2"
-                        style={{ color: "oklch(0.95 0.005 250)" }}
-                      >
-                        {pattern.name}
-                      </h3>
-                    </div>
-                    <span className="font-mono text-xs" style={{ color: "oklch(0.4 0.015 250)" }}>
-                      {pattern.id}
-                    </span>
-                  </div>
-
-                  {/* Description */}
-                  <p
-                    className="text-xs leading-relaxed mb-4"
-                    style={{ color: "oklch(0.55 0.02 250)" }}
-                  >
-                    {expandedPattern === pattern.id
-                      ? pattern.description
-                      : pattern.description.slice(0, 100) + "..."}
+                <Sparkles className="w-8 h-8" style={{ color: "oklch(0.85 0.18 192 / 0.5)" }} />
+              </div>
+              <h2 className="font-display text-xl font-bold mb-2" style={{ color: "oklch(0.9 0.005 250)" }}>
+                No Patterns Discovered Yet
+              </h2>
+              <p className="text-sm max-w-md mx-auto mb-6" style={{ color: "oklch(0.5 0.02 250)" }}>
+                Run a simulation to let AI agents explore and discover learning patterns.
+                Each discovery is automatically saved here as a tokenizable asset.
+              </p>
+              <Link href="/simulation">
+                <motion.button
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg font-display text-sm font-medium"
+                  style={{
+                    background: "linear-gradient(135deg, oklch(0.85 0.18 192), oklch(0.7 0.2 200))",
+                    color: "oklch(0.08 0.01 280)",
+                  }}
+                >
+                  <Play className="w-4 h-4" />
+                  Launch Simulation
+                </motion.button>
+              </Link>
+            </motion.div>
+          ) : (
+            <>
+              {/* Filters */}
+              <div className="flex flex-col sm:flex-row gap-3 mb-6">
+                <div
+                  className="flex items-center gap-2 px-3 py-2 rounded-lg flex-1"
+                  style={{
+                    background: "oklch(0.12 0.015 280)",
+                    border: "1px solid oklch(0.2 0.02 280)",
+                  }}
+                >
+                  <Search className="w-4 h-4" style={{ color: "oklch(0.4 0.015 250)" }} />
+                  <input
+                    type="text"
+                    placeholder="Search patterns..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="bg-transparent text-sm flex-1 outline-none"
+                    style={{ color: "oklch(0.85 0.01 250)" }}
+                  />
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {["Navigation", "Memory", "Optimization", "Strategy"].map((type) => (
                     <button
-                      onClick={() =>
-                        setExpandedPattern(
-                          expandedPattern === pattern.id ? null : pattern.id
-                        )
-                      }
-                      className="ml-1 underline"
-                      style={{ color: "oklch(0.85 0.18 192)" }}
-                    >
-                      {expandedPattern === pattern.id ? "less" : "more"}
-                    </button>
-                  </p>
-
-                  {/* Stats row */}
-                  <div className="flex items-center gap-4 mb-4">
-                    <div>
-                      <div className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
-                        Efficiency
-                      </div>
-                      <div className="font-mono text-sm font-semibold" style={{ color: "oklch(0.85 0.18 192)" }}>
-                        {pattern.efficiency}%
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
-                        Uses
-                      </div>
-                      <div className="font-mono text-sm font-semibold" style={{ color: "oklch(0.9 0.005 250)" }}>
-                        {pattern.uses}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
-                        Remixes
-                      </div>
-                      <div className="font-mono text-sm font-semibold" style={{ color: "oklch(0.65 0.22 285)" }}>
-                        {pattern.remixes}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Price & Creator */}
-                  <div
-                    className="flex items-center justify-between pt-3 border-t"
-                    style={{ borderColor: "oklch(0.15 0.015 280)" }}
-                  >
-                    <div>
-                      <div className="flex items-center gap-1">
-                        <Coins className="w-3 h-3" style={{ color: "oklch(0.78 0.16 75)" }} />
-                        <span className="font-display text-sm font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
-                          {pattern.price.toLocaleString()}
-                        </span>
-                        <span className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>
-                          $SURGE
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1 mt-0.5">
-                        {pattern.priceChange >= 0 ? (
-                          <ArrowUpRight className="w-3 h-3" style={{ color: "oklch(0.7 0.18 150)" }} />
-                        ) : (
-                          <ArrowDownRight className="w-3 h-3" style={{ color: "oklch(0.65 0.2 25)" }} />
-                        )}
-                        <span
-                          className="text-[10px] font-mono"
-                          style={{
-                            color:
-                              pattern.priceChange >= 0
-                                ? "oklch(0.7 0.18 150)"
-                                : "oklch(0.65 0.2 25)",
-                          }}
-                        >
-                          {pattern.priceChange >= 0 ? "+" : ""}
-                          {pattern.priceChange}%
-                        </span>
-                      </div>
-                    </div>
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      onClick={() => toast("Feature coming soon — connect your Surge wallet to purchase patterns.")}
-                      className="px-3 py-1.5 rounded-lg text-xs font-display font-medium flex items-center gap-1.5"
+                      key={type}
+                      onClick={() => setSelectedType(selectedType === type ? null : type)}
+                      className="px-3 py-1.5 rounded-md text-xs font-medium transition-colors"
                       style={{
-                        background: "oklch(0.85 0.18 192 / 0.15)",
-                        color: "oklch(0.85 0.18 192)",
-                        border: "1px solid oklch(0.85 0.18 192 / 0.3)",
+                        background:
+                          selectedType === type
+                            ? `color-mix(in oklch, ${typeColors[type]} 20%, transparent)`
+                            : "oklch(0.15 0.015 280)",
+                        color:
+                          selectedType === type
+                            ? typeColors[type]
+                            : "oklch(0.6 0.02 250)",
+                        border: `1px solid ${
+                          selectedType === type
+                            ? `color-mix(in oklch, ${typeColors[type]} 40%, transparent)`
+                            : "oklch(0.2 0.02 280)"
+                        }`,
                       }}
                     >
-                      <Zap className="w-3 h-3" />
-                      Acquire
-                    </motion.button>
-                  </div>
-
-                  {/* Creator & Time */}
-                  <div className="flex items-center justify-between mt-3">
-                    <div className="flex items-center gap-1.5">
-                      <Brain className="w-3 h-3" style={{ color: "oklch(0.5 0.02 250)" }} />
-                      <span className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>
-                        {pattern.creator}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <Clock className="w-3 h-3" style={{ color: "oklch(0.4 0.015 250)" }} />
-                      <span className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
-                        {pattern.mintedAt}
-                      </span>
-                    </div>
-                  </div>
+                      {type}
+                    </button>
+                  ))}
+                  <button
+                    onClick={handleClearAll}
+                    className="px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1"
+                    style={{
+                      background: "oklch(0.15 0.015 280)",
+                      color: "oklch(0.5 0.02 250)",
+                      border: "1px solid oklch(0.2 0.02 280)",
+                    }}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    Clear All
+                  </button>
                 </div>
-              </motion.div>
-            ))}
-          </div>
+              </div>
+
+              {/* Pattern Cards */}
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filtered.map((pattern, i) => (
+                  <motion.div
+                    key={pattern.id}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: i * 0.03 }}
+                    className="rounded-xl overflow-hidden group"
+                    style={{
+                      background: "oklch(0.1 0.012 280)",
+                      border: "1px solid oklch(0.18 0.02 280)",
+                    }}
+                  >
+                    <div className="p-5">
+                      {/* Header */}
+                      <div className="flex items-start justify-between mb-3">
+                        <div>
+                          <span
+                            className="text-[10px] font-mono px-2 py-0.5 rounded"
+                            style={{
+                              background: `color-mix(in oklch, ${typeColors[pattern.type] || "oklch(0.5 0 0)"} 15%, transparent)`,
+                              color: typeColors[pattern.type] || "oklch(0.5 0 0)",
+                            }}
+                          >
+                            {pattern.type}
+                          </span>
+                          <h3
+                            className="font-display text-sm font-semibold mt-2"
+                            style={{ color: "oklch(0.95 0.005 250)" }}
+                          >
+                            {pattern.name}
+                          </h3>
+                        </div>
+                        <span className="font-mono text-xs" style={{ color: "oklch(0.4 0.015 250)" }}>
+                          {pattern.id}
+                        </span>
+                      </div>
+
+                      {/* Description */}
+                      <p
+                        className="text-xs leading-relaxed mb-4"
+                        style={{ color: "oklch(0.55 0.02 250)" }}
+                      >
+                        {expandedPattern === pattern.id
+                          ? pattern.description
+                          : pattern.description.length > 120
+                          ? pattern.description.slice(0, 120) + "..."
+                          : pattern.description}
+                        {pattern.description.length > 120 && (
+                          <button
+                            onClick={() =>
+                              setExpandedPattern(
+                                expandedPattern === pattern.id ? null : pattern.id
+                              )
+                            }
+                            className="ml-1 underline"
+                            style={{ color: "oklch(0.85 0.18 192)" }}
+                          >
+                            {expandedPattern === pattern.id ? "less" : "more"}
+                          </button>
+                        )}
+                      </p>
+
+                      {/* Stats row */}
+                      <div className="flex items-center gap-4 mb-4">
+                        <div>
+                          <div className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
+                            Efficiency
+                          </div>
+                          <div className="font-mono text-sm font-semibold" style={{ color: "oklch(0.85 0.18 192)" }}>
+                            {pattern.efficiency}%
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
+                            Uses
+                          </div>
+                          <div className="font-mono text-sm font-semibold" style={{ color: "oklch(0.9 0.005 250)" }}>
+                            {pattern.uses}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
+                            Environment
+                          </div>
+                          <div className="font-mono text-sm font-semibold" style={{ color: "oklch(0.65 0.22 285)" }}>
+                            {pattern.environment}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Price & Acquire */}
+                      <div
+                        className="flex items-center justify-between pt-3 border-t"
+                        style={{ borderColor: "oklch(0.15 0.015 280)" }}
+                      >
+                        <div>
+                          <div className="flex items-center gap-1">
+                            <Coins className="w-3 h-3" style={{ color: "oklch(0.78 0.16 75)" }} />
+                            <span className="font-display text-sm font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
+                              {pattern.surgePrice.toLocaleString()}
+                            </span>
+                            <span className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>
+                              $SURGE
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 mt-0.5">
+                            {pattern.priceChange >= 0 ? (
+                              <ArrowUpRight className="w-3 h-3" style={{ color: "oklch(0.7 0.18 150)" }} />
+                            ) : (
+                              <ArrowDownRight className="w-3 h-3" style={{ color: "oklch(0.65 0.2 25)" }} />
+                            )}
+                            <span
+                              className="text-[10px] font-mono"
+                              style={{
+                                color:
+                                  pattern.priceChange >= 0
+                                    ? "oklch(0.7 0.18 150)"
+                                    : "oklch(0.65 0.2 25)",
+                              }}
+                            >
+                              {pattern.priceChange >= 0 ? "+" : ""}
+                              {pattern.priceChange}%
+                            </span>
+                          </div>
+                        </div>
+                        <motion.button
+                          whileHover={{ scale: 1.05 }}
+                          whileTap={{ scale: 0.95 }}
+                          onClick={() => handleAcquire(pattern)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-display font-medium flex items-center gap-1.5"
+                          style={{
+                            background: "oklch(0.85 0.18 192 / 0.15)",
+                            color: "oklch(0.85 0.18 192)",
+                            border: "1px solid oklch(0.85 0.18 192 / 0.3)",
+                          }}
+                        >
+                          <Zap className="w-3 h-3" />
+                          Acquire
+                        </motion.button>
+                      </div>
+
+                      {/* Creator & Time */}
+                      <div className="flex items-center justify-between mt-3">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ background: `rgb(${pattern.discovererColor})` }}
+                          />
+                          <span className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>
+                            {pattern.discovererAgent}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <Clock className="w-3 h-3" style={{ color: "oklch(0.4 0.015 250)" }} />
+                          <span className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
+                            {timeAgo(pattern.discoveredAt)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </motion.div>
+                ))}
+              </div>
+
+              {filtered.length === 0 && patterns.length > 0 && (
+                <div className="text-center py-12">
+                  <p className="text-sm" style={{ color: "oklch(0.5 0.02 250)" }}>
+                    No patterns match your search. Try a different query or filter.
+                  </p>
+                </div>
+              )}
+            </>
+          )}
 
           {/* Surge Integration CTA */}
           <motion.div

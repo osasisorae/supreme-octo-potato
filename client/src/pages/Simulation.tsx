@@ -1,70 +1,24 @@
 /*
  * Design: Bioluminescent Data — Organic Futurism
- * Simulation: Interactive maze with AI agents, pattern recognition panel
- * Canvas-based simulation with real-time stats
+ * Simulation: Interactive maze with AI agents, real pattern detection, localStorage persistence
+ * Memory-safe canvas with capped trails and frame budgeting
  */
 import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Play, Pause, RotateCcw, Zap, Brain, Sparkles, TrendingUp, Eye } from "lucide-react";
+import { Play, Pause, RotateCcw, Eye, Brain, Sparkles, TrendingUp, Zap, CheckCircle } from "lucide-react";
+import { toast } from "sonner";
+import { detectPatterns, type AgentState } from "@/lib/patternDetector";
+import { savePattern, type DiscoveredPattern } from "@/lib/patternStore";
 
-interface Agent {
-  id: number;
-  x: number;
-  y: number;
-  targetX: number;
-  targetY: number;
-  trail: { x: number; y: number }[];
-  color: string;
-  speed: number;
-  strategy: string;
-  patternsFound: number;
-  efficiency: number;
-  alive: boolean;
-}
-
-interface Pattern {
-  id: string;
-  name: string;
-  discoverer: number;
-  efficiency: number;
-  type: string;
-  timestamp: number;
-}
-
+// ---- Constants ----
 const CELL = 20;
 const COLS = 32;
 const ROWS = 22;
-
-// Generate a simple maze using recursive backtracking
-function generateMaze(cols: number, rows: number): boolean[][] {
-  const grid: boolean[][] = Array.from({ length: rows }, () =>
-    Array.from({ length: cols }, () => true)
-  );
-
-  const carve = (x: number, y: number) => {
-    grid[y][x] = false;
-    const dirs = [
-      [0, -2], [0, 2], [-2, 0], [2, 0],
-    ].sort(() => Math.random() - 0.5);
-
-    for (const [dx, dy] of dirs) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx]) {
-        grid[y + dy / 2][x + dx / 2] = false;
-        carve(nx, ny);
-      }
-    }
-  };
-
-  carve(1, 1);
-  // Ensure start and end are open
-  grid[1][1] = false;
-  grid[rows - 2][cols - 2] = false;
-  return grid;
-}
+const MAX_TRAIL = 150;          // cap trail length per agent
+const TICK_INTERVAL = 3;        // frames between agent moves
+const MAX_PATTERNS_DISPLAY = 30; // sidebar cap
 
 const strategies = [
   "Wall Follower",
@@ -75,97 +29,263 @@ const strategies = [
 ];
 
 const agentColors = [
-  "0, 240, 255",    // cyan
-  "180, 120, 255",  // violet
-  "255, 180, 50",   // amber
-  "100, 255, 180",  // green
-  "255, 100, 150",  // pink
+  "0, 240, 255",
+  "180, 120, 255",
+  "255, 180, 50",
+  "100, 255, 180",
+  "255, 100, 150",
 ];
 
-const patternNames = [
-  "Spiral Convergence", "Dead-End Memory", "Corridor Sprint",
-  "Junction Bias", "Backtrack Optimization", "Wall-Hug Variant",
-  "Diagonal Intuition", "Loop Detection", "Shortcut Discovery",
-  "Parallel Exploration", "Depth-First Burst", "Breadth Sweep",
-];
+// ---- Maze Generation ----
+function generateMaze(cols: number, rows: number): { grid: boolean[][]; openCells: number } {
+  const grid: boolean[][] = Array.from({ length: rows }, () =>
+    Array.from({ length: cols }, () => true)
+  );
+  let openCells = 0;
 
+  const carve = (x: number, y: number) => {
+    grid[y][x] = false;
+    openCells++;
+    const dirs = [
+      [0, -2], [0, 2], [-2, 0], [2, 0],
+    ].sort(() => Math.random() - 0.5);
+
+    for (const [dx, dy] of dirs) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx]) {
+        grid[y + dy / 2][x + dx / 2] = false;
+        openCells++;
+        carve(nx, ny);
+      }
+    }
+  };
+
+  carve(1, 1);
+  grid[1][1] = false;
+  grid[rows - 2][cols - 2] = false;
+  return { grid, openCells };
+}
+
+// ---- Agent Movement Strategies ----
+function getAvailableDirs(x: number, y: number, mazeGrid: boolean[][]): [number, number][] {
+  return (
+    [[0, -1], [0, 1], [-1, 0], [1, 0]] as [number, number][]
+  ).filter(([dx, dy]) => {
+    const nx = x + dx;
+    const ny = y + dy;
+    return nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && !mazeGrid[ny][nx];
+  });
+}
+
+function moveAgentByStrategy(
+  agent: AgentState,
+  mazeGrid: boolean[][],
+  strategyIndex: number,
+): void {
+  if (agent.reachedGoal) return;
+  const cx = Math.round(agent.x);
+  const cy = Math.round(agent.y);
+  const dirs = getAvailableDirs(cx, cy, mazeGrid);
+  if (dirs.length === 0) return;
+
+  // Track junction decisions
+  if (dirs.length >= 3) agent.junctionDecisions++;
+
+  // Track dead ends
+  if (dirs.length === 1 && agent.trail.length > 2) {
+    agent.deadEndsHit++;
+  }
+
+  let chosen: [number, number];
+
+  switch (strategyIndex) {
+    case 0: { // Wall Follower — prefer right-hand rule
+      const ld = agent.lastDirection;
+      if (ld) {
+        // Try right, forward, left, back relative to last direction
+        const rightOf: Record<string, [number, number]> = {
+          "0,-1": [1, 0], "1,0": [0, 1], "0,1": [-1, 0], "-1,0": [0, -1],
+        };
+        const key = `${ld[0]},${ld[1]}`;
+        const right = rightOf[key] || dirs[0];
+        const forward = ld;
+        const left: [number, number] = [-right[0], -right[1]];
+        const back: [number, number] = [-ld[0], -ld[1]];
+        const priority = [right, forward, left, back];
+        chosen = priority.find(([dx, dy]) =>
+          dirs.some(([ddx, ddy]) => ddx === dx && ddy === dy)
+        ) || dirs[0];
+      } else {
+        chosen = dirs[0];
+      }
+      break;
+    }
+    case 1: { // Spiral Explorer — expanding spiral pattern
+      const tick = agent.trail.length;
+      const spiralDirs: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+      const phase = Math.floor(tick / 8) % 4;
+      const preferred = spiralDirs[phase];
+      chosen = dirs.find(([dx, dy]) => dx === preferred[0] && dy === preferred[1])
+        || dirs.find(([dx, dy]) => !agent.visitedSet.has(`${cx + dx},${cy + dy}`))
+        || dirs[Math.floor(Math.random() * dirs.length)];
+      break;
+    }
+    case 2: { // Random Walk — pure random with slight unvisited preference
+      const unvisited = dirs.filter(([dx, dy]) => !agent.visitedSet.has(`${cx + dx},${cy + dy}`));
+      chosen = unvisited.length > 0 && Math.random() > 0.3
+        ? unvisited[Math.floor(Math.random() * unvisited.length)]
+        : dirs[Math.floor(Math.random() * dirs.length)];
+      break;
+    }
+    case 3: { // Greedy Pathfinder — always move toward goal
+      const goalX = COLS - 2;
+      const goalY = ROWS - 2;
+      const scored = dirs.map(([dx, dy]) => {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        const dist = Math.abs(nx - goalX) + Math.abs(ny - goalY);
+        const visited = agent.visitedSet.has(`${nx},${ny}`) ? 5 : 0;
+        return { dx, dy, score: dist + visited };
+      });
+      scored.sort((a, b) => a.score - b.score);
+      chosen = [scored[0].dx, scored[0].dy];
+      break;
+    }
+    case 4: { // Backtrack Learner — avoid visited cells, backtrack intelligently
+      const unvisited = dirs.filter(([dx, dy]) => !agent.visitedSet.has(`${cx + dx},${cy + dy}`));
+      if (unvisited.length > 0) {
+        // Among unvisited, prefer goal direction
+        const goalX = COLS - 2;
+        const goalY = ROWS - 2;
+        unvisited.sort((a, b) => {
+          const da = Math.abs(cx + a[0] - goalX) + Math.abs(cy + a[1] - goalY);
+          const db = Math.abs(cx + b[0] - goalX) + Math.abs(cy + b[1] - goalY);
+          return da - db;
+        });
+        chosen = unvisited[0];
+      } else {
+        agent.backtrackCount++;
+        chosen = dirs[Math.floor(Math.random() * dirs.length)];
+      }
+      break;
+    }
+    default:
+      chosen = dirs[0];
+  }
+
+  // Track wall follow streak
+  if (agent.lastDirection && chosen[0] === agent.lastDirection[0] && chosen[1] === agent.lastDirection[1]) {
+    agent.straightRunLength++;
+  } else {
+    agent.straightRunLength = 0;
+  }
+
+  // Track wall-following: check if there's a wall on the right
+  const rightOf = (d: [number, number]): [number, number] => [d[1], -d[0]];
+  if (agent.lastDirection) {
+    const right = rightOf(chosen);
+    const wallX = cx + chosen[0] + right[0];
+    const wallY = cy + chosen[1] + right[1];
+    if (wallX >= 0 && wallX < COLS && wallY >= 0 && wallY < ROWS && mazeGrid[wallY][wallX]) {
+      agent.wallFollowStreak++;
+    } else {
+      agent.wallFollowStreak = Math.max(0, agent.wallFollowStreak - 1);
+    }
+  }
+
+  agent.lastDirection = chosen;
+  const nx = cx + chosen[0];
+  const ny = cy + chosen[1];
+  agent.x = nx;
+  agent.y = ny;
+
+  const posKey = `${nx},${ny}`;
+  if (!agent.visitedSet.has(posKey)) {
+    agent.visitedSet.add(posKey);
+    agent.totalCellsExplored++;
+  } else {
+    agent.backtrackCount++;
+  }
+
+  agent.trail.push({ x: nx, y: ny });
+  if (agent.trail.length > MAX_TRAIL) {
+    agent.trail.shift();
+  }
+
+  // Check goal
+  if (Math.abs(nx - (COLS - 2)) < 1 && Math.abs(ny - (ROWS - 2)) < 1) {
+    agent.reachedGoal = true;
+    agent.goalReachedTick = agent.trail.length;
+  }
+}
+
+// ---- Component ----
 export default function Simulation() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const animRef = useRef<number>(0);
   const [running, setRunning] = useState(false);
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [patterns, setPatterns] = useState<Pattern[]>([]);
-  const [selectedAgent, setSelectedAgent] = useState<number | null>(null);
   const [tick, setTick] = useState(0);
-  const [maze, setMaze] = useState<boolean[][]>(() => generateMaze(COLS, ROWS));
-  const mazeRef = useRef(maze);
-  const agentsRef = useRef<Agent[]>([]);
-  const patternsRef = useRef<Pattern[]>([]);
+  const [agentDisplay, setAgentDisplay] = useState<{ name: string; color: string; efficiency: number; reachedGoal: boolean; patternsFound: number }[]>([]);
+  const [patterns, setPatterns] = useState<DiscoveredPattern[]>([]);
+  const [selectedAgent, setSelectedAgent] = useState<number | null>(null);
+  const [newPatternFlash, setNewPatternFlash] = useState<string | null>(null);
+
+  const mazeRef = useRef<{ grid: boolean[][]; openCells: number }>({ grid: [], openCells: 0 });
+  const agentsRef = useRef<AgentState[]>([]);
   const runningRef = useRef(false);
+  const firedDetectorsRef = useRef(new Set<string>());
+  const sessionPatternsRef = useRef<DiscoveredPattern[]>([]);
+
+  const initMaze = useCallback(() => {
+    const m = generateMaze(COLS, ROWS);
+    mazeRef.current = m;
+    return m;
+  }, []);
 
   const initAgents = useCallback(() => {
-    const newAgents: Agent[] = Array.from({ length: 5 }, (_, i) => ({
+    const newAgents: AgentState[] = Array.from({ length: 5 }, (_, i) => ({
       id: i,
+      name: strategies[i],
+      color: agentColors[i],
       x: 1,
       y: 1,
-      targetX: COLS - 2,
-      targetY: ROWS - 2,
       trail: [{ x: 1, y: 1 }],
-      color: agentColors[i],
-      speed: 0.8 + Math.random() * 0.4,
-      strategy: strategies[i],
-      patternsFound: 0,
-      efficiency: Math.random() * 30 + 50,
-      alive: true,
+      visitedSet: new Set(["1,1"]),
+      backtrackCount: 0,
+      straightRunLength: 0,
+      wallFollowStreak: 0,
+      junctionDecisions: 0,
+      deadEndsHit: 0,
+      lastDirection: null,
+      reachedGoal: false,
+      goalReachedTick: null,
+      totalCellsExplored: 1,
     }));
     agentsRef.current = newAgents;
-    setAgents(newAgents);
-    patternsRef.current = [];
+    firedDetectorsRef.current = new Set();
+    sessionPatternsRef.current = [];
     setPatterns([]);
     setTick(0);
+    updateAgentDisplay(newAgents, 0);
   }, []);
+
+  const updateAgentDisplay = (agents: AgentState[], openCells: number) => {
+    setAgentDisplay(
+      agents.map((a) => ({
+        name: a.name,
+        color: a.color,
+        efficiency: openCells > 0 ? Math.round((a.totalCellsExplored / openCells) * 100) : 0,
+        reachedGoal: a.reachedGoal,
+        patternsFound: sessionPatternsRef.current.filter((p) => p.discovererAgent === a.name).length,
+      }))
+    );
+  };
 
   useEffect(() => {
+    initMaze();
     initAgents();
-  }, [initAgents]);
-
-  const moveAgent = useCallback((agent: Agent, mazeGrid: boolean[][]) => {
-    if (!agent.alive) return;
-    const dirs = [
-      [0, -1], [0, 1], [-1, 0], [1, 0],
-    ].filter(([dx, dy]) => {
-      const nx = Math.round(agent.x) + dx;
-      const ny = Math.round(agent.y) + dy;
-      return nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && !mazeGrid[ny][nx];
-    });
-
-    if (dirs.length === 0) return;
-
-    // Weighted random toward goal
-    const scored = dirs.map(([dx, dy]) => {
-      const nx = Math.round(agent.x) + dx;
-      const ny = Math.round(agent.y) + dy;
-      const distToGoal = Math.abs(nx - agent.targetX) + Math.abs(ny - agent.targetY);
-      const visited = agent.trail.some(
-        (t) => Math.abs(t.x - nx) < 0.5 && Math.abs(t.y - ny) < 0.5
-      );
-      return { dx, dy, score: 1 / (distToGoal + 1) + (visited ? -0.3 : 0.5) + Math.random() * 0.3 };
-    });
-
-    scored.sort((a, b) => b.score - a.score);
-    const chosen = scored[0];
-    agent.x = Math.round(agent.x) + chosen.dx;
-    agent.y = Math.round(agent.y) + chosen.dy;
-    agent.trail.push({ x: agent.x, y: agent.y });
-
-    if (agent.trail.length > 200) agent.trail.shift();
-
-    // Check if reached goal
-    if (Math.abs(agent.x - agent.targetX) < 1 && Math.abs(agent.y - agent.targetY) < 1) {
-      agent.alive = false;
-      agent.efficiency = Math.min(100, agent.efficiency + 15);
-    }
-  }, []);
+  }, [initMaze, initAgents]);
 
   // Animation loop
   useEffect(() => {
@@ -177,84 +297,88 @@ export default function Simulation() {
     canvas.width = COLS * CELL;
     canvas.height = ROWS * CELL;
 
-    let tickCount = 0;
+    let frameCount = 0;
 
     const draw = () => {
-      const mazeGrid = mazeRef.current;
+      const { grid: mazeGrid, openCells } = mazeRef.current;
+      if (!mazeGrid.length) {
+        animRef.current = requestAnimationFrame(draw);
+        return;
+      }
       const currentAgents = agentsRef.current;
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Draw maze
+      // Draw maze walls
       for (let y = 0; y < ROWS; y++) {
         for (let x = 0; x < COLS; x++) {
-          if (mazeGrid[y][x]) {
+          if (mazeGrid[y]?.[x]) {
             ctx.fillStyle = "rgba(30, 30, 60, 0.8)";
             ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
           }
         }
       }
 
-      // Draw goal
-      const goalPulse = Math.sin(tickCount * 0.05) * 0.3 + 0.7;
-      ctx.fillStyle = `rgba(245, 158, 11, ${goalPulse * 0.3})`;
+      // Draw goal pulse
+      const goalPulse = Math.sin(frameCount * 0.05) * 0.3 + 0.7;
+      ctx.fillStyle = `rgba(245, 158, 11, ${goalPulse * 0.25})`;
       ctx.beginPath();
-      ctx.arc(
-        (COLS - 2) * CELL + CELL / 2,
-        (ROWS - 2) * CELL + CELL / 2,
-        CELL * 1.5,
-        0,
-        Math.PI * 2
-      );
+      ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL * 1.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = `rgba(245, 158, 11, ${goalPulse})`;
       ctx.beginPath();
-      ctx.arc(
-        (COLS - 2) * CELL + CELL / 2,
-        (ROWS - 2) * CELL + CELL / 2,
-        CELL / 2,
-        0,
-        Math.PI * 2
-      );
+      ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL / 2, 0, Math.PI * 2);
       ctx.fill();
 
-      // Move agents if running
-      if (runningRef.current && tickCount % 3 === 0) {
-        for (const agent of currentAgents) {
-          moveAgent(agent, mazeGrid);
+      // Move agents on tick interval
+      if (runningRef.current && frameCount % TICK_INTERVAL === 0) {
+        for (let i = 0; i < currentAgents.length; i++) {
+          moveAgentByStrategy(currentAgents[i], mazeGrid, i);
         }
 
-        // Random pattern discovery
-        if (Math.random() < 0.02) {
-          const discoverer = currentAgents[Math.floor(Math.random() * currentAgents.length)];
-          if (discoverer.alive) {
-            const newPattern: Pattern = {
-              id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              name: patternNames[Math.floor(Math.random() * patternNames.length)],
-              discoverer: discoverer.id,
-              efficiency: Math.round(Math.random() * 40 + 60),
-              type: ["Navigation", "Memory", "Optimization"][Math.floor(Math.random() * 3)],
-              timestamp: Date.now(),
-            };
-            patternsRef.current = [newPattern, ...patternsRef.current].slice(0, 20);
-            discoverer.patternsFound++;
-            discoverer.efficiency = Math.min(100, discoverer.efficiency + 2);
+        // Run pattern detection every 10 ticks
+        const currentTick = Math.floor(frameCount / TICK_INTERVAL);
+        if (currentTick % 10 === 0) {
+          for (const agent of currentAgents) {
+            const newPatterns = detectPatterns(
+              agent,
+              currentTick,
+              COLS,
+              ROWS,
+              openCells,
+              `Maze ${COLS}x${ROWS}`,
+              firedDetectorsRef.current,
+            );
+            for (const p of newPatterns) {
+              savePattern(p);
+              sessionPatternsRef.current.unshift(p);
+              if (sessionPatternsRef.current.length > MAX_PATTERNS_DISPLAY) {
+                sessionPatternsRef.current.length = MAX_PATTERNS_DISPLAY;
+              }
+              // Flash notification
+              setNewPatternFlash(p.id);
+              setTimeout(() => setNewPatternFlash(null), 2000);
+            }
           }
         }
 
-        setAgents([...currentAgents]);
-        setPatterns([...patternsRef.current]);
-        setTick(tickCount);
+        // Update React state every 15 ticks (throttled)
+        if (currentTick % 5 === 0) {
+          setTick(currentTick);
+          setPatterns([...sessionPatternsRef.current]);
+          updateAgentDisplay(currentAgents, openCells);
+        }
       }
 
-      // Draw agent trails
+      // Draw agent trails (only last MAX_TRAIL points)
       for (const agent of currentAgents) {
         if (agent.trail.length < 2) continue;
-        ctx.strokeStyle = `rgba(${agent.color}, 0.15)`;
+        const startIdx = Math.max(0, agent.trail.length - MAX_TRAIL);
+        ctx.strokeStyle = `rgba(${agent.color}, 0.12)`;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(agent.trail[0].x * CELL + CELL / 2, agent.trail[0].y * CELL + CELL / 2);
-        for (let i = 1; i < agent.trail.length; i++) {
+        ctx.moveTo(agent.trail[startIdx].x * CELL + CELL / 2, agent.trail[startIdx].y * CELL + CELL / 2);
+        for (let i = startIdx + 1; i < agent.trail.length; i++) {
           ctx.lineTo(agent.trail[i].x * CELL + CELL / 2, agent.trail[i].y * CELL + CELL / 2);
         }
         ctx.stroke();
@@ -262,7 +386,14 @@ export default function Simulation() {
 
       // Draw agents
       for (const agent of currentAgents) {
-        if (!agent.alive) continue;
+        if (agent.reachedGoal) {
+          // Draw at goal with checkmark style
+          ctx.fillStyle = `rgba(${agent.color}, 0.3)`;
+          ctx.beginPath();
+          ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL / 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          continue;
+        }
         // Glow
         ctx.fillStyle = `rgba(${agent.color}, 0.15)`;
         ctx.beginPath();
@@ -275,26 +406,28 @@ export default function Simulation() {
         ctx.fill();
       }
 
-      tickCount++;
+      frameCount++;
       animRef.current = requestAnimationFrame(draw);
     };
 
     draw();
     return () => cancelAnimationFrame(animRef.current);
-  }, [moveAgent]);
+  }, []);
 
   const toggleRunning = () => {
     runningRef.current = !runningRef.current;
     setRunning(!running);
+    if (!running) {
+      toast.success("Simulation started — patterns will be discovered as agents explore");
+    }
   };
 
   const resetSim = () => {
     runningRef.current = false;
     setRunning(false);
-    const newMaze = generateMaze(COLS, ROWS);
-    mazeRef.current = newMaze;
-    setMaze(newMaze);
+    initMaze();
     initAgents();
+    toast("Maze regenerated — new environment ready");
   };
 
   return (
@@ -311,7 +444,7 @@ export default function Simulation() {
                 Learning Simulation
               </h1>
               <p className="text-sm mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>
-                Watch AI agents discover unique strategies to navigate the maze
+                Watch AI agents discover unique strategies — patterns are saved to your marketplace
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -364,6 +497,12 @@ export default function Simulation() {
                   <span className="font-mono text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>
                     MAZE ENVIRONMENT — TICK {tick}
                   </span>
+                  {running && (
+                    <span className="ml-2 flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: "oklch(0.7 0.18 150)" }} />
+                      <span className="text-[10px] font-mono" style={{ color: "oklch(0.7 0.18 150)" }}>LIVE</span>
+                    </span>
+                  )}
                 </div>
                 <div className="flex justify-center overflow-auto">
                   <canvas
@@ -382,20 +521,14 @@ export default function Simulation() {
                 className="px-4 py-3 flex flex-wrap gap-4 border-t"
                 style={{ borderColor: "oklch(0.15 0.015 280)" }}
               >
-                {agents.map((agent) => (
+                {agentDisplay.map((agent, i) => (
                   <button
-                    key={agent.id}
-                    onClick={() => setSelectedAgent(selectedAgent === agent.id ? null : agent.id)}
+                    key={i}
+                    onClick={() => setSelectedAgent(selectedAgent === i ? null : i)}
                     className="flex items-center gap-2 px-2 py-1 rounded-md transition-colors text-xs"
                     style={{
-                      background:
-                        selectedAgent === agent.id
-                          ? `rgba(${agent.color}, 0.15)`
-                          : "transparent",
-                      border:
-                        selectedAgent === agent.id
-                          ? `1px solid rgba(${agent.color}, 0.3)`
-                          : "1px solid transparent",
+                      background: selectedAgent === i ? `rgba(${agent.color}, 0.15)` : "transparent",
+                      border: selectedAgent === i ? `1px solid rgba(${agent.color}, 0.3)` : "1px solid transparent",
                     }}
                   >
                     <span
@@ -406,11 +539,14 @@ export default function Simulation() {
                       }}
                     />
                     <span style={{ color: `rgba(${agent.color}, 0.9)` }}>
-                      {agent.strategy}
+                      {agent.name}
                     </span>
-                    {!agent.alive && (
+                    {agent.reachedGoal && (
+                      <CheckCircle className="w-3 h-3" style={{ color: "oklch(0.78 0.16 75)" }} />
+                    )}
+                    {agent.patternsFound > 0 && (
                       <span className="text-[10px] px-1 rounded" style={{ background: "oklch(0.78 0.16 75 / 0.2)", color: "oklch(0.78 0.16 75)" }}>
-                        DONE
+                        {agent.patternsFound}
                       </span>
                     )}
                   </button>
@@ -435,8 +571,8 @@ export default function Simulation() {
                   </span>
                 </div>
                 <div className="space-y-3">
-                  {agents.map((agent) => (
-                    <div key={agent.id} className="flex items-center gap-3">
+                  {agentDisplay.map((agent, i) => (
+                    <div key={i} className="flex items-center gap-3">
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
                         style={{ background: `rgb(${agent.color})` }}
@@ -444,10 +580,10 @@ export default function Simulation() {
                       <div className="flex-1">
                         <div className="flex justify-between text-xs mb-1">
                           <span style={{ color: "oklch(0.7 0.015 250)" }}>
-                            {agent.strategy}
+                            {agent.name}
                           </span>
                           <span className="font-mono" style={{ color: `rgba(${agent.color}, 0.8)` }}>
-                            {agent.efficiency.toFixed(0)}%
+                            {agent.efficiency}%
                           </span>
                         </div>
                         <div
@@ -457,7 +593,7 @@ export default function Simulation() {
                           <motion.div
                             className="h-full rounded-full"
                             style={{ background: `rgb(${agent.color})` }}
-                            animate={{ width: `${agent.efficiency}%` }}
+                            animate={{ width: `${Math.min(100, agent.efficiency)}%` }}
                             transition={{ duration: 0.5 }}
                           />
                         </div>
@@ -492,48 +628,71 @@ export default function Simulation() {
                 </div>
                 <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1">
                   {patterns.length === 0 ? (
-                    <p className="text-xs text-center py-8" style={{ color: "oklch(0.4 0.015 250)" }}>
-                      Start the simulation to discover patterns...
-                    </p>
+                    <div className="text-center py-8">
+                      <Zap className="w-6 h-6 mx-auto mb-2" style={{ color: "oklch(0.3 0.015 250)" }} />
+                      <p className="text-xs" style={{ color: "oklch(0.4 0.015 250)" }}>
+                        Start the simulation to discover patterns.
+                      </p>
+                      <p className="text-[10px] mt-1" style={{ color: "oklch(0.3 0.015 250)" }}>
+                        Patterns are saved to your marketplace automatically.
+                      </p>
+                    </div>
                   ) : (
-                    patterns.map((pattern) => (
-                      <motion.div
-                        key={pattern.id}
-                        initial={{ opacity: 0, x: 10 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        className="p-3 rounded-lg"
-                        style={{
-                          background: "oklch(0.13 0.015 280)",
-                          border: "1px solid oklch(0.18 0.02 280)",
-                        }}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="font-display text-xs font-semibold" style={{ color: "oklch(0.9 0.005 250)" }}>
-                              {pattern.name}
+                    <AnimatePresence>
+                      {patterns.map((pattern) => (
+                        <motion.div
+                          key={pattern.id}
+                          initial={{ opacity: 0, x: 10, scale: 0.95 }}
+                          animate={{
+                            opacity: 1,
+                            x: 0,
+                            scale: 1,
+                            boxShadow: newPatternFlash === pattern.id
+                              ? `0 0 20px rgba(${pattern.discovererColor}, 0.3)`
+                              : "none",
+                          }}
+                          className="p-3 rounded-lg"
+                          style={{
+                            background: "oklch(0.13 0.015 280)",
+                            border: newPatternFlash === pattern.id
+                              ? `1px solid rgba(${pattern.discovererColor}, 0.5)`
+                              : "1px solid oklch(0.18 0.02 280)",
+                          }}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="font-display text-xs font-semibold" style={{ color: "oklch(0.9 0.005 250)" }}>
+                                {pattern.name}
+                              </div>
+                              <div className="flex items-center gap-2 mt-1">
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full"
+                                  style={{ background: `rgb(${pattern.discovererColor})` }}
+                                />
+                                <span className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>
+                                  {pattern.discovererAgent}
+                                </span>
+                                <span className="text-[10px] px-1.5 rounded" style={{ background: "oklch(0.18 0.02 280)", color: "oklch(0.6 0.02 250)" }}>
+                                  {pattern.type}
+                                </span>
+                                <span className="text-[10px] font-mono" style={{ color: "oklch(0.4 0.015 250)" }}>
+                                  {pattern.id}
+                                </span>
+                              </div>
+                              <p className="text-[10px] mt-1.5 leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>
+                                {pattern.triggerCondition}
+                              </p>
                             </div>
-                            <div className="flex items-center gap-2 mt-1">
-                              <span
-                                className="w-1.5 h-1.5 rounded-full"
-                                style={{ background: `rgb(${agentColors[pattern.discoverer]})` }}
-                              />
-                              <span className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>
-                                Agent {pattern.discoverer + 1}
-                              </span>
-                              <span className="text-[10px] px-1.5 rounded" style={{ background: "oklch(0.18 0.02 280)", color: "oklch(0.6 0.02 250)" }}>
-                                {pattern.type}
+                            <div className="flex items-center gap-1 shrink-0">
+                              <TrendingUp className="w-3 h-3" style={{ color: "oklch(0.78 0.16 75)" }} />
+                              <span className="font-mono text-xs" style={{ color: "oklch(0.78 0.16 75)" }}>
+                                {pattern.efficiency}%
                               </span>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1">
-                            <TrendingUp className="w-3 h-3" style={{ color: "oklch(0.78 0.16 75)" }} />
-                            <span className="font-mono text-xs" style={{ color: "oklch(0.78 0.16 75)" }}>
-                              {pattern.efficiency}%
-                            </span>
-                          </div>
-                        </div>
-                      </motion.div>
-                    ))
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
                   )}
                 </div>
               </div>
