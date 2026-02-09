@@ -6,6 +6,7 @@
  */
 import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
+import SimulationOnboarding from "@/components/SimulationOnboarding";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   Play, Pause, RotateCcw, ArrowLeft, Sparkles, Zap, ShieldAlert, Settings2, GraduationCap, Info, ChevronDown, ChevronUp,
@@ -13,6 +14,15 @@ import {
 import { toast } from "sonner";
 import { savePattern, getNextPatternNumber, saveRun, getPatterns, type DiscoveredPattern } from "@/lib/patternStore";
 import { Link } from "wouter";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+
+const OBS_STRATEGY_TIPS: Record<string, string> = {
+  "Cautious": "Prioritizes safety. Moves slowly, gives obstacles wide berth. Low hit rate but slower to reach goal.",
+  "Aggressive": "Rushes toward goal at max speed, dodging at the last moment. Fast but risky — higher hit rate.",
+  "Predictive": "Anticipates obstacle trajectories and plans evasive paths ahead. Balances speed with foresight.",
+  "Balanced": "Adapts between cautious and aggressive based on obstacle density. A well-rounded generalist.",
+  "Q-Table": "Uses a learned Q-table to decide evasive maneuvers based on past experience.",
+};
 
 const CW = 640;
 const CH = 440;
@@ -389,6 +399,7 @@ export default function ObstacleEnvironment() {
     <div className="min-h-screen" style={{ background: "oklch(0.08 0.01 280)" }}>
       <Navigation />
       <ParticleField className="opacity-15" />
+      <SimulationOnboarding environmentId="obstacle" environmentName="Obstacle Avoidance Course" />
       <div className="relative z-10 pt-24 pb-16">
         <div className="container">
           <div className="flex items-center gap-3 mb-6">
@@ -543,7 +554,7 @@ export default function ObstacleEnvironment() {
                       <div className="flex items-center justify-between mb-1">
                         <div className="flex items-center gap-2">
                           <div className="w-2 h-2 rounded-full" style={{ background: a.color }} />
-                          <span className="text-xs" style={{ color: "oklch(0.7 0.02 250)" }}>{a.name}</span>
+                          <Tooltip><TooltipTrigger asChild><span className="text-xs cursor-help border-b border-dotted" style={{ color: "oklch(0.7 0.02 250)", borderColor: "oklch(0.25 0.01 250)" }}>{a.name}</span></TooltipTrigger><TooltipContent className="max-w-[220px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>{OBS_STRATEGY_TIPS[a.strategy] || a.strategy}</TooltipContent></Tooltip>
                           {a.isTeacher && <span className="text-[9px] px-1 py-0.5 rounded" style={{ background: "oklch(0.75 0.15 160 / 0.15)", color: "oklch(0.75 0.15 160)" }}>TEACHER</span>}
                           {a.isTaught && <span className="text-[9px] px-1 py-0.5 rounded" style={{ background: "oklch(0.85 0.18 192 / 0.15)", color: "oklch(0.85 0.18 192)" }}>TAUGHT</span>}
                         </div>
@@ -553,8 +564,8 @@ export default function ObstacleEnvironment() {
                         <div className="h-full rounded-full transition-all" style={{ width: `${safeRate}%`, background: a.color }} />
                       </div>
                       <div className="flex justify-between mt-0.5">
-                        <span className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>{a.dodges} dodges · {a.hits} hits</span>
-                        {a.goalReached && <span className="text-[10px]" style={{ color: "oklch(0.7 0.18 150)" }}>✓ Goal @ {a.goalTick}</span>}
+                        <Tooltip><TooltipTrigger asChild><span className="text-[10px] cursor-help border-b border-dotted" style={{ color: "oklch(0.4 0.015 250)", borderColor: "oklch(0.25 0.01 250)" }}>{a.dodges} dodges · {a.hits} hits</span></TooltipTrigger><TooltipContent className="max-w-[220px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>Dodges = successful obstacle avoidances. Hits = collisions with obstacles.</TooltipContent></Tooltip>
+                        {a.goalReached && <Tooltip><TooltipTrigger asChild><span className="text-[10px] cursor-help" style={{ color: "oklch(0.7 0.18 150)" }}>✓ Goal @ {a.goalTick}</span></TooltipTrigger><TooltipContent style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>Agent reached the goal at tick {a.goalTick}</TooltipContent></Tooltip>}
                       </div>
                     </div>
                   );

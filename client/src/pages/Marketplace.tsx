@@ -12,8 +12,9 @@ import {
   Coins, TrendingUp, ArrowUpRight, ArrowDownRight,
   Search, Sparkles, Users, BarChart3, Clock,
   Zap, Shield, Brain, ExternalLink, Play, Trash2,
-  ArrowRight, GraduationCap,
+  ArrowRight, GraduationCap, Info, ChevronDown, ChevronUp, HelpCircle,
 } from "lucide-react";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import {
   getPatterns,
@@ -41,6 +42,79 @@ function timeAgo(timestamp: number): string {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
+}
+
+function MarketplaceInfoPanel() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-6 rounded-xl overflow-hidden" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.18 0.02 280)" }}>
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between px-5 py-3 text-left">
+        <div className="flex items-center gap-2">
+          <HelpCircle className="w-4 h-4" style={{ color: "oklch(0.85 0.18 192)" }} />
+          <span className="text-sm font-display font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>Understanding the Marketplace</span>
+        </div>
+        {open ? <ChevronUp className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} /> : <ChevronDown className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} />}
+      </button>
+      {open && (
+        <div className="px-5 pb-5 space-y-4">
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div className="p-3 rounded-lg" style={{ background: "oklch(0.08 0.01 280)", border: "1px solid oklch(0.15 0.015 280)" }}>
+              <div className="flex items-center gap-2 mb-2">
+                <Sparkles className="w-3.5 h-3.5" style={{ color: "oklch(0.85 0.18 192)" }} />
+                <span className="text-xs font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>What are Patterns?</span>
+              </div>
+              <p className="text-[11px] leading-relaxed" style={{ color: "oklch(0.55 0.02 250)" }}>Patterns are learned behaviors discovered by AI agents during simulation. Each pattern contains a Q-table (a decision matrix) that encodes what the agent learned. Patterns with Q-tables can be transferred to new agents.</p>
+            </div>
+            <div className="p-3 rounded-lg" style={{ background: "oklch(0.08 0.01 280)", border: "1px solid oklch(0.15 0.015 280)" }}>
+              <div className="flex items-center gap-2 mb-2">
+                <BarChart3 className="w-3.5 h-3.5" style={{ color: "oklch(0.78 0.16 75)" }} />
+                <span className="text-xs font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>What is Efficiency?</span>
+              </div>
+              <p className="text-[11px] leading-relaxed" style={{ color: "oklch(0.55 0.02 250)" }}>Efficiency measures how well the agent performed when the pattern was discovered. Higher efficiency means the agent was performing better (e.g., more maze explored, more objects sorted, fewer hits). Patterns above 80% are considered high-quality.</p>
+            </div>
+            <div className="p-3 rounded-lg" style={{ background: "oklch(0.08 0.01 280)", border: "1px solid oklch(0.15 0.015 280)" }}>
+              <div className="flex items-center gap-2 mb-2">
+                <Coins className="w-3.5 h-3.5" style={{ color: "oklch(0.78 0.16 75)" }} />
+                <span className="text-xs font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>What is $SURGE Price?</span>
+              </div>
+              <p className="text-[11px] leading-relaxed" style={{ color: "oklch(0.55 0.02 250)" }}>$SURGE is the simulated marketplace currency. Price is calculated from pattern efficiency, Q-table size, and usage count. More efficient patterns with larger Q-tables command higher prices. Price changes reflect demand (usage).</p>
+            </div>
+            <div className="p-3 rounded-lg" style={{ background: "oklch(0.08 0.01 280)", border: "1px solid oklch(0.15 0.015 280)" }}>
+              <div className="flex items-center gap-2 mb-2">
+                <Brain className="w-3.5 h-3.5" style={{ color: "oklch(0.65 0.22 285)" }} />
+                <span className="text-xs font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>What is a Q-Table?</span>
+              </div>
+              <p className="text-[11px] leading-relaxed" style={{ color: "oklch(0.55 0.02 250)" }}>A Q-table is a lookup table that maps situations (states) to actions. It records which action is best in each situation based on past experience. More states means the agent has encountered more situations. Patterns with Q-tables can teach new agents.</p>
+            </div>
+          </div>
+          <div className="p-3 rounded-lg" style={{ background: "oklch(0.08 0.01 280)", border: "1px solid oklch(0.15 0.015 280)" }}>
+            <div className="flex items-center gap-2 mb-2">
+              <GraduationCap className="w-3.5 h-3.5" style={{ color: "oklch(0.65 0.22 285)" }} />
+              <span className="text-xs font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>Pattern Types</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="text-center p-2 rounded" style={{ background: "oklch(0.06 0.01 280)" }}>
+                <div className="text-xs font-semibold mb-0.5" style={{ color: "oklch(0.85 0.18 192)" }}>Navigation</div>
+                <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>Pathfinding & exploration</div>
+              </div>
+              <div className="text-center p-2 rounded" style={{ background: "oklch(0.06 0.01 280)" }}>
+                <div className="text-xs font-semibold mb-0.5" style={{ color: "oklch(0.65 0.22 285)" }}>Memory</div>
+                <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>State tracking & recall</div>
+              </div>
+              <div className="text-center p-2 rounded" style={{ background: "oklch(0.06 0.01 280)" }}>
+                <div className="text-xs font-semibold mb-0.5" style={{ color: "oklch(0.78 0.16 75)" }}>Optimization</div>
+                <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>Speed & efficiency gains</div>
+              </div>
+              <div className="text-center p-2 rounded" style={{ background: "oklch(0.06 0.01 280)" }}>
+                <div className="text-xs font-semibold mb-0.5" style={{ color: "oklch(0.7 0.18 150)" }}>Strategy</div>
+                <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>Decision-making heuristics</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function Marketplace() {
@@ -124,6 +198,9 @@ export default function Marketplace() {
             </div>
           </div>
 
+          {/* What is this? Info Panel */}
+          <MarketplaceInfoPanel />
+
           {/* Stats */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
             {marketStatItems.map((stat) => {
@@ -139,9 +216,9 @@ export default function Marketplace() {
                 >
                   <div className="flex items-center gap-2 mb-2">
                     <Icon className="w-4 h-4" style={{ color: "oklch(0.85 0.18 192)" }} />
-                    <span className="text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>
+                    <Tooltip><TooltipTrigger asChild><span className="text-xs cursor-help border-b border-dotted" style={{ color: "oklch(0.5 0.02 250)", borderColor: "oklch(0.25 0.01 250)" }}>
                       {stat.label}
-                    </span>
+                    </span></TooltipTrigger><TooltipContent className="max-w-[200px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>{stat.label === "Total Patterns" ? "Number of unique learning patterns discovered across all simulations." : stat.label === "Total Volume" ? "Sum of all $SURGE prices across all patterns. Reflects total marketplace value." : stat.label === "Unique Agents" ? "Number of distinct AI agents that have discovered patterns." : "Average efficiency score across all discovered patterns."}</TooltipContent></Tooltip>
                   </div>
                   <div className="font-display text-lg font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
                     {stat.value}
@@ -327,22 +404,22 @@ export default function Marketplace() {
 
                       {/* Stats row */}
                       <div className="flex items-center gap-4 mb-4">
-                        <div>
-                          <div className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
+                        <Tooltip><TooltipTrigger asChild><div className="cursor-help">
+                          <div className="text-[10px] border-b border-dotted" style={{ color: "oklch(0.4 0.015 250)", borderColor: "oklch(0.25 0.01 250)" }}>
                             Efficiency
                           </div>
                           <div className="font-mono text-sm font-semibold" style={{ color: "oklch(0.85 0.18 192)" }}>
                             {pattern.efficiency}%
                           </div>
-                        </div>
-                        <div>
-                          <div className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
+                        </div></TooltipTrigger><TooltipContent className="max-w-[200px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>How well the agent was performing when this pattern was discovered. Higher = better.</TooltipContent></Tooltip>
+                        <Tooltip><TooltipTrigger asChild><div className="cursor-help">
+                          <div className="text-[10px] border-b border-dotted" style={{ color: "oklch(0.4 0.015 250)", borderColor: "oklch(0.25 0.01 250)" }}>
                             Uses
                           </div>
                           <div className="font-mono text-sm font-semibold" style={{ color: "oklch(0.9 0.005 250)" }}>
                             {pattern.uses}
                           </div>
-                        </div>
+                        </div></TooltipTrigger><TooltipContent className="max-w-[200px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>Number of times this pattern has been acquired or used in Transfer Arena.</TooltipContent></Tooltip>
                         <div>
                           <div className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
                             Environment

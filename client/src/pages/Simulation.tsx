@@ -5,6 +5,7 @@
  */
 import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
+import SimulationOnboarding from "@/components/SimulationOnboarding";
 import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
@@ -15,6 +16,15 @@ import { toast } from "sonner";
 import { detectPatterns, updateAgentQTable, encodeState, type AgentState } from "@/lib/patternDetector";
 import { savePattern, getPatterns, type DiscoveredPattern } from "@/lib/patternStore";
 import { Link } from "wouter";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+
+const MAZE_STRATEGY_TIPS: Record<string, string> = {
+  "Wall Follower": "Always keeps a wall on one side. Guaranteed to find exit in simple mazes, but slow in complex ones.",
+  "Spiral Explorer": "Expands outward in a spiral from the start. Provides systematic coverage of the maze.",
+  "Random Walk": "Moves in random directions. Baseline strategy — surprisingly effective in small mazes.",
+  "Greedy Pathfinder": "Always moves toward the goal by shortest straight-line distance. Fast but gets stuck in dead ends.",
+  "Backtrack Learner": "Explores new paths and backtracks from dead ends. Remembers visited cells.",
+};
 
 // ---- Constants ----
 const CELL = 20;
@@ -847,8 +857,8 @@ export default function Simulation() {
   return (
     <div className="min-h-screen" style={{ background: "oklch(0.08 0.01 280)" }}>
       <Navigation />
-      <ParticleField className="opacity-30" />
-
+       <ParticleField className="opacity-30" />
+      <SimulationOnboarding environmentId="maze" environmentName="Maze Explorer" />
       <div className="relative z-10 pt-20 pb-8">
         <div className="container">
           <div className="flex items-center gap-3 mb-4">
@@ -1168,12 +1178,8 @@ export default function Simulation() {
                       />
                       <div className="flex-1">
                         <div className="flex justify-between text-xs mb-1">
-                          <span style={{ color: "oklch(0.7 0.015 250)" }}>
-                            {agent.name}
-                          </span>
-                          <span className="font-mono" style={{ color: `rgba(${agent.color}, 0.8)` }}>
-                            {agent.efficiency}%
-                          </span>
+                          <Tooltip><TooltipTrigger asChild><span className="cursor-help border-b border-dotted" style={{ color: "oklch(0.7 0.015 250)", borderColor: "oklch(0.25 0.01 250)" }}>{agent.name}</span></TooltipTrigger><TooltipContent className="max-w-[220px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>{MAZE_STRATEGY_TIPS[agent.name] || agent.name}</TooltipContent></Tooltip>
+                          <Tooltip><TooltipTrigger asChild><span className="font-mono cursor-help" style={{ color: `rgba(${agent.color}, 0.8)` }}>{agent.efficiency}%</span></TooltipTrigger><TooltipContent style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>Maze exploration progress — % of open cells visited</TooltipContent></Tooltip>
                         </div>
                         <div
                           className="h-1 rounded-full overflow-hidden"

@@ -6,6 +6,7 @@
  */
 import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
+import SimulationOnboarding from "@/components/SimulationOnboarding";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   Play, Pause, RotateCcw, Users, ArrowLeft, Sparkles, Zap, Settings2, GraduationCap, Info, ChevronDown, ChevronUp,
@@ -13,6 +14,7 @@ import {
 import { toast } from "sonner";
 import { savePattern, getNextPatternNumber, saveRun, getPatterns, type DiscoveredPattern } from "@/lib/patternStore";
 import { Link } from "wouter";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 
 const CW = 640, CH = 440, GRID = 40, MAX_TICK = 2000, TICK_INT = 2, RENDER_EVERY = 2;
 const COLS = Math.floor(CW / GRID), ROWS = Math.floor(CH / GRID);
@@ -457,6 +459,7 @@ export default function CoordinationEnvironment() {
     <div className="min-h-screen" style={{ background: "oklch(0.08 0.01 280)" }}>
       <Navigation />
       <ParticleField className="opacity-15" />
+      <SimulationOnboarding environmentId="coordination" environmentName="Multi-Agent Coordination Grid" />
       <div className="relative z-10 pt-24 pb-16">
         <div className="container">
           <div className="flex items-center gap-3 mb-6">
@@ -619,7 +622,7 @@ export default function CoordinationEnvironment() {
                       <span className="text-xs font-mono" style={{ color: "oklch(0.85 0.18 192)" }}>{a.delivered} delivered</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>{a.totalMoves} moves · {a.collisions} col · {a.waitTicks} waits</span>
+                      <Tooltip><TooltipTrigger asChild><span className="text-[10px] cursor-help border-b border-dotted" style={{ color: "oklch(0.4 0.015 250)", borderColor: "oklch(0.25 0.01 250)" }}>{a.totalMoves} moves · {a.collisions} col · {a.waitTicks} waits</span></TooltipTrigger><TooltipContent className="max-w-[240px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>Moves = total grid steps. Col = collisions with other agents. Waits = ticks spent pausing to avoid collision.</TooltipContent></Tooltip>
                     </div>
                   </div>
                 ))}

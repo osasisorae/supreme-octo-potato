@@ -11,8 +11,18 @@ import { useParams, Link } from "wouter";
 import {
   ArrowLeft, Download, Play, Pause, RotateCcw,
   Brain, Sparkles, TrendingUp, Zap, Map, Table2,
-  Copy, CheckCircle, GraduationCap, Clock, Coins,
+  Copy, CheckCircle, GraduationCap, Clock, Coins, HelpCircle,
 } from "lucide-react";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+
+const STAT_TIPS: Record<string, string> = {
+  "Efficiency": "How well the agent was performing when this pattern was discovered. Higher = better quality pattern.",
+  "Environment": "Which simulation environment this pattern was discovered in (Maze, Sorting, Obstacle, or Coordination).",
+  "Discoverer": "The AI agent that discovered this pattern during simulation.",
+  "Discovered": "When this pattern was first discovered.",
+  "Price": "Simulated marketplace price in $SURGE tokens. Based on efficiency, Q-table size, and demand.",
+  "Q-States": "Number of unique situations the agent has learned about. More states = more comprehensive knowledge.",
+};
 import { toast } from "sonner";
 import {
   getPatternById,
@@ -272,11 +282,11 @@ function QTableView({ qTable }: { qTable: QEntry[] }) {
         <table className="w-full text-[10px] font-mono">
           <thead>
             <tr style={{ color: "oklch(0.5 0.02 250)" }}>
-              <th className="text-left py-1 px-2">State</th>
-              <th className="text-left py-1 px-2">Action</th>
-              <th className="text-right py-1 px-2">Q-Value</th>
-              <th className="text-right py-1 px-2">Visits</th>
-              <th className="py-1 px-2 w-20">Intensity</th>
+              <th className="text-left py-1 px-2"><Tooltip><TooltipTrigger asChild><span className="cursor-help border-b border-dotted" style={{ borderColor: "oklch(0.25 0.01 250)" }}>State</span></TooltipTrigger><TooltipContent style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>Encoded representation of the situation the agent was in.</TooltipContent></Tooltip></th>
+              <th className="text-left py-1 px-2"><Tooltip><TooltipTrigger asChild><span className="cursor-help border-b border-dotted" style={{ borderColor: "oklch(0.25 0.01 250)" }}>Action</span></TooltipTrigger><TooltipContent style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>The action the agent took in this state (e.g., direction to move).</TooltipContent></Tooltip></th>
+              <th className="text-right py-1 px-2"><Tooltip><TooltipTrigger asChild><span className="cursor-help border-b border-dotted" style={{ borderColor: "oklch(0.25 0.01 250)" }}>Q-Value</span></TooltipTrigger><TooltipContent className="max-w-[200px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>Expected future reward for taking this action. Higher = better choice.</TooltipContent></Tooltip></th>
+              <th className="text-right py-1 px-2"><Tooltip><TooltipTrigger asChild><span className="cursor-help border-b border-dotted" style={{ borderColor: "oklch(0.25 0.01 250)" }}>Visits</span></TooltipTrigger><TooltipContent style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>How many times the agent encountered this state-action pair.</TooltipContent></Tooltip></th>
+              <th className="py-1 px-2 w-20"><Tooltip><TooltipTrigger asChild><span className="cursor-help border-b border-dotted" style={{ borderColor: "oklch(0.25 0.01 250)" }}>Intensity</span></TooltipTrigger><TooltipContent style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>Visual indicator of relative importance (by visits or value).</TooltipContent></Tooltip></th>
             </tr>
           </thead>
           <tbody>
@@ -529,7 +539,7 @@ export default function PatternDetail() {
                 >
                   <div className="flex items-center gap-1.5 mb-1">
                     <Icon className="w-3 h-3" style={{ color: stat.color }} />
-                    <span className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>{stat.label}</span>
+                    <Tooltip><TooltipTrigger asChild><span className="text-[10px] cursor-help border-b border-dotted" style={{ color: "oklch(0.5 0.02 250)", borderColor: "oklch(0.25 0.01 250)" }}>{stat.label}</span></TooltipTrigger><TooltipContent className="max-w-[200px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>{STAT_TIPS[stat.label] || stat.label}</TooltipContent></Tooltip>
                   </div>
                   <div className="font-display text-sm font-bold truncate" style={{ color: "oklch(0.95 0.005 250)" }}>
                     {stat.value}

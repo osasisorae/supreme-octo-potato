@@ -6,6 +6,7 @@
  */
 import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
+import SimulationOnboarding from "@/components/SimulationOnboarding";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   Play, Pause, RotateCcw, Boxes, ArrowLeft, Sparkles, Zap, Settings2, GraduationCap, Info, ChevronDown, ChevronUp,
@@ -13,6 +14,15 @@ import {
 import { toast } from "sonner";
 import { savePattern, getNextPatternNumber, saveRun, getPatterns, type DiscoveredPattern } from "@/lib/patternStore";
 import { Link } from "wouter";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+
+const STRATEGY_TIPS: Record<string, string> = {
+  "Nearest First": "Picks up whichever object is closest, regardless of color. Greedy distance-minimizing.",
+  "Type Specialist": "Focuses on one color at a time, sorting all of that color before moving on. Batch-processing.",
+  "Sweep Left-Right": "Moves systematically left to right, picking up objects in spatial order.",
+  "Random Picker": "Selects objects at random. Serves as a baseline to compare other strategies.",
+  "Q-Table": "Uses a learned Q-table to decide which object to pick and where to place it.",
+};
 
 const CANVAS_W = 640;
 const CANVAS_H = 440;
@@ -431,6 +441,7 @@ export default function SortingEnvironment() {
     <div className="min-h-screen" style={{ background: "oklch(0.08 0.01 280)" }}>
       <Navigation />
       <ParticleField className="opacity-15" />
+      <SimulationOnboarding environmentId="sorting" environmentName="Object Sorting Arena" />
       <div className="relative z-10 pt-24 pb-16">
         <div className="container">
           <div className="flex items-center gap-3 mb-6">
@@ -585,8 +596,8 @@ export default function SortingEnvironment() {
                       <div className="h-full rounded-full transition-all" style={{ width: `${(a.sortedCount / (stateRef.current?.objects.length || objectCount)) * 100}%`, background: a.color }} />
                     </div>
                     <div className="flex justify-between mt-0.5">
-                      <span className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>{a.totalMoves} moves · {a.mistakes} errors</span>
-                      <span className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>{a.strategy}</span>
+                      <Tooltip><TooltipTrigger asChild><span className="text-[10px] cursor-help border-b border-dotted" style={{ color: "oklch(0.4 0.015 250)", borderColor: "oklch(0.25 0.01 250)" }}>{a.totalMoves} moves · {a.mistakes} errors</span></TooltipTrigger><TooltipContent className="max-w-[200px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>Moves = total arm movements. Errors = objects placed in wrong bin.</TooltipContent></Tooltip>
+                      <Tooltip><TooltipTrigger asChild><span className="text-[10px] cursor-help border-b border-dotted" style={{ color: "oklch(0.4 0.015 250)", borderColor: "oklch(0.25 0.01 250)" }}>{a.strategy}</span></TooltipTrigger><TooltipContent className="max-w-[220px]" style={{ background: "oklch(0.15 0.02 280)", color: "oklch(0.8 0.01 250)", border: "1px solid oklch(0.25 0.02 280)" }}>{STRATEGY_TIPS[a.strategy] || a.strategy}</TooltipContent></Tooltip>
                     </div>
                   </div>
                 ))}
