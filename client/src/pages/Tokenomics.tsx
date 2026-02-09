@@ -162,7 +162,7 @@ const ROADMAP_PHASES = [
     items: [
       "Gemini API integration for pattern analysis",
       "Multi-environment simulation (classroom, swarm, etc.)",
-      "Moltbook agent identity integration",
+      "Agent identity verification system",
       "Cross-chain pattern trading",
     ],
     status: "upcoming" as const,

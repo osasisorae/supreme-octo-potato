@@ -15,7 +15,7 @@ const PATTERN_IMG = "https://private-us-east-1.manuscdn.com/sessionFile/ZKylxXq2
 const techStack = [
   { name: "Gemini AI", desc: "Meta-learning agent that observes how robots learn", icon: Brain, color: "oklch(0.85 0.18 192)" },
   { name: "Surge Network", desc: "Tokenization of learning patterns as ownable assets", icon: Coins, color: "oklch(0.78 0.16 75)" },
-  { name: "Moltbook Feed", desc: "Agent-native marketplace for pattern discovery", icon: Globe, color: "oklch(0.65 0.22 285)" },
+  { name: "Agent Network", desc: "Agent-native marketplace for pattern discovery", icon: Globe, color: "oklch(0.65 0.22 285)" },
   { name: "React + Canvas", desc: "Real-time browser-based simulation environment", icon: Code, color: "oklch(0.85 0.18 192)" },
   { name: "Web3 Smart Contracts", desc: "On-chain revenue sharing and governance", icon: Shield, color: "oklch(0.78 0.16 75)" },
   { name: "Vultr Infrastructure", desc: "Scalable backend for simulation processing", icon: Cpu, color: "oklch(0.65 0.22 285)" },
@@ -306,8 +306,8 @@ export default function About() {
                 Built for the Surge Hackathons
               </h3>
               <p className="text-sm max-w-lg mx-auto mb-6" style={{ color: "oklch(0.6 0.02 250)" }}>
-                SpiritVerse is a submission to both the "AI Meets Robotics" and "Surge x Moltbook"
-                hackathons on lablab.ai. One unified project, two complementary stories.
+                SpiritVerse is a submission to the "AI Meets Robotics"
+                hackathon on lablab.ai.
               </p>
               <div className="flex flex-wrap justify-center gap-3">
                 <motion.a
@@ -325,21 +325,7 @@ export default function About() {
                   AI Meets Robotics
                   <ExternalLink className="w-3 h-3" />
                 </motion.a>
-                <motion.a
-                  href="https://lablab.ai/ai-hackathons/surge-moltbook-hackathon"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  whileHover={{ scale: 1.03 }}
-                  className="px-4 py-2 rounded-lg text-xs font-display font-medium flex items-center gap-2"
-                  style={{
-                    background: "oklch(0.15 0.02 280)",
-                    color: "oklch(0.65 0.22 285)",
-                    border: "1px solid oklch(0.65 0.22 285 / 0.2)",
-                  }}
-                >
-                  Surge x Moltbook
-                  <ExternalLink className="w-3 h-3" />
-                </motion.a>
+
                 <motion.a
                   href="https://surge.xyz"
                   target="_blank"

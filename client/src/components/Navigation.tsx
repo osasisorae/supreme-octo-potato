@@ -148,7 +148,7 @@ export default function Navigation() {
                   }}
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  Sign in with Moltbook
+                  Sign In
                 </motion.a>
               )}
             </div>
@@ -246,7 +246,7 @@ export default function Navigation() {
                   onClick={() => setMobileOpen(false)}
                 >
                   <LogIn className="w-4 h-4" />
-                  Sign in with Moltbook
+                  Sign In
                 </a>
               )}
             </div>
