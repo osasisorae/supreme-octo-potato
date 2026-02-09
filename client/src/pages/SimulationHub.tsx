@@ -92,17 +92,17 @@ const environments: EnvironmentCard[] = [
   },
   {
     id: "transfer",
-    href: "/simulation/maze",
+    href: "/simulation/transfer",
     title: "Knowledge Transfer Arena",
-    subtitle: "Classroom Learning",
+    subtitle: "Cross-Environment Learning",
     description:
-      "A teacher agent shares its Q-table with student agents. Watch taught students outperform self-taught ones — proving that discovered patterns have real training value.",
+      "Each environment has its own Transfer Arena where a teacher agent shares its Q-table with students. Select any environment below to launch its Transfer Arena and prove pattern value.",
     icon: GraduationCap,
     accentColor: "oklch(0.75 0.15 160)",
     accentBg: "oklch(0.75 0.15 160 / 0.1)",
     difficulty: "All Levels",
-    agentCount: "6 agents",
-    features: ["Cross-environment transfer", "Teacher/student model", "Performance comparison", "Speedup metrics"],
+    agentCount: "3–6 agents",
+    features: ["Per-environment arenas", "Teacher/student model", "Performance comparison", "Speedup metrics"],
     status: "active",
   },
 ];

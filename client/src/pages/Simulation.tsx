@@ -463,7 +463,7 @@ export default function Simulation() {
   // Load available patterns with Q-tables for transfer arena
   useEffect(() => {
     const all = getPatterns();
-    setAvailablePatterns(all.filter((p) => p.qTable && p.qTable.length > 0));
+    setAvailablePatterns(all.filter((p) => p.qTable && p.qTable.length > 0 && (p.environment?.startsWith("Maze") || p.environment?.startsWith("Transfer Arena") || !p.environment)));
   }, [environment]);
 
   useEffect(() => {

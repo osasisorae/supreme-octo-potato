@@ -19,6 +19,7 @@ const Marketplace = lazy(() => import("./pages/Marketplace"));
 const About = lazy(() => import("./pages/About"));
 const PatternDetail = lazy(() => import("./pages/PatternDetail"));
 const Tokenomics = lazy(() => import("./pages/Tokenomics"));
+const TransferHub = lazy(() => import("./pages/TransferHub"));
 
 function LoadingFallback() {
   return (
@@ -41,6 +42,7 @@ function Router() {
         <Route path={"/simulation/sorting"} component={SortingEnvironment} />
         <Route path={"/simulation/obstacle"} component={ObstacleEnvironment} />
         <Route path={"/simulation/coordination"} component={CoordinationEnvironment} />
+        <Route path={"/simulation/transfer"} component={TransferHub} />
         <Route path={"/marketplace"} component={Marketplace} />
         <Route path={"/pattern/:id"} component={PatternDetail} />
         <Route path={"/about"} component={About} />
