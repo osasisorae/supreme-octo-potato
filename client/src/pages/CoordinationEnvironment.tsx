@@ -6,7 +6,7 @@
 import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Play, Pause, RotateCcw, Users, ArrowLeft, Sparkles, Zap } from "lucide-react";
+import { Play, Pause, RotateCcw, Users, ArrowLeft, Sparkles, Zap, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { savePattern, getNextPatternNumber, saveRun, type DiscoveredPattern } from "@/lib/patternStore";
 import { Link } from "wouter";
@@ -106,6 +106,8 @@ export default function CoordinationEnvironment() {
   const [patterns, setPatterns] = useState<DiscoveredPattern[]>([]);
   const [agentStats, setAgentStats] = useState<CoordAgent[]>([]);
   const [cargoStats, setCargoStats] = useState({ total: 0, delivered: 0 });
+  const [cargoCount, setCargoCount] = useState(8);
+  const [agentCountInput, setAgentCountInput] = useState(6);
 
   const stateRef = useRef<{
     cargo: Cargo[]; agents: CoordAgent[]; tick: number; running: boolean;
@@ -114,12 +116,12 @@ export default function CoordinationEnvironment() {
   const rafRef = useRef(0);
 
   const initState = useCallback(() => {
-    const cargo = createCargo(8);
-    const agents = createCoordAgents(6);
+    const cargo = createCargo(cargoCount);
+    const agents = createCoordAgents(agentCountInput);
     stateRef.current = { cargo, agents, tick: 0, running: false, firedSet: new Set(), frameCount: 0, runId: `run-${Date.now()}`, patternsFound: 0 };
     setTick(0); setPatterns([]); setAgentStats([...agents]); setCargoStats({ total: cargo.length, delivered: 0 });
     drawFrame();
-  }, []);
+  }, [cargoCount, agentCountInput]);
 
   const drawFrame = useCallback(() => {
     const canvas = canvasRef.current; const state = stateRef.current;
@@ -295,7 +297,7 @@ export default function CoordinationEnvironment() {
               <h1 className="font-display text-2xl sm:text-3xl font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
                 Coordination <span style={{ color: "oklch(0.85 0.18 192)" }}>Grid</span>
               </h1>
-              <p className="text-sm mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>6 agents · 8 cargo · Swarm coordination</p>
+              <p className="text-sm mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>{agentCountInput} agents · {cargoCount} cargo · Swarm coordination</p>
             </div>
             <div className="flex items-center gap-3">
               <span className="text-xs font-mono px-3 py-1 rounded-full" style={{ background: "oklch(0.12 0.015 280)", color: "oklch(0.85 0.18 192)" }}>TICK {tick}</span>
@@ -307,6 +309,31 @@ export default function CoordinationEnvironment() {
               <button onClick={handleReset} className="p-2 rounded-lg" style={{ color: "oklch(0.5 0.02 250)" }}><RotateCcw className="w-4 h-4" /></button>
             </div>
           </div>
+
+          {/* Configuration Controls — only when stopped */}
+          {!running && tick === 0 && (
+            <div className="flex flex-wrap items-center gap-4 mb-6">
+              <div className="flex items-center gap-3">
+                <Settings2 className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} />
+                <div className="flex items-center gap-1.5">
+                  <label className="text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>Cargo:</label>
+                  <input type="number" min={1} max={200} value={cargoCount}
+                    onChange={e => setCargoCount(Math.max(1, Math.min(200, parseInt(e.target.value) || 1)))}
+                    className="w-16 px-2 py-1 rounded-lg text-xs font-mono text-center"
+                    style={{ background: "oklch(0.1 0.012 280)", color: "oklch(0.85 0.18 192)", border: "1px solid oklch(0.18 0.02 280)" }}
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <label className="text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>Agents:</label>
+                  <input type="number" min={1} max={12} value={agentCountInput}
+                    onChange={e => setAgentCountInput(Math.max(1, Math.min(12, parseInt(e.target.value) || 1)))}
+                    className="w-16 px-2 py-1 rounded-lg text-xs font-mono text-center"
+                    style={{ background: "oklch(0.1 0.012 280)", color: "oklch(0.85 0.18 192)", border: "1px solid oklch(0.18 0.02 280)" }}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="grid lg:grid-cols-[1fr_320px] gap-6">
             <div className="rounded-xl overflow-hidden" style={{ background: "oklch(0.06 0.01 280)", border: "1px solid oklch(0.15 0.02 280)" }}>

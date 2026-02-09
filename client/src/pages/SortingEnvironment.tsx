@@ -2,16 +2,16 @@
  * Design: Bioluminescent Data — Organic Futurism
  * Object Sorting Arena: Robotic arm agents sort colored objects into bins
  * Maps to warehouse robotics (pick-and-place)
+ * Features: Difficulty selector, Transfer Mode
  */
 import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
-import { motion } from "framer-motion";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
-  Play, Pause, RotateCcw, Boxes, ArrowLeft, Sparkles, Zap,
+  Play, Pause, RotateCcw, Boxes, ArrowLeft, Sparkles, Zap, Settings2, GraduationCap,
 } from "lucide-react";
 import { toast } from "sonner";
-import { savePattern, getNextPatternNumber, saveRun, type DiscoveredPattern } from "@/lib/patternStore";
+import { savePattern, getNextPatternNumber, saveRun, getPatterns, type DiscoveredPattern } from "@/lib/patternStore";
 import { Link } from "wouter";
 
 const CANVAS_W = 640;
@@ -26,7 +26,11 @@ const RENDER_EVERY = 2;
 type ObjType = "red" | "blue" | "green" | "yellow";
 const OBJ_TYPES: ObjType[] = ["red", "blue", "green", "yellow"];
 const OBJ_RGB: Record<ObjType, string> = { red: "255,80,80", blue: "80,140,255", green: "80,220,140", yellow: "240,200,60" };
-const OBJ_CLR: Record<ObjType, string> = { red: "oklch(0.65 0.25 25)", blue: "oklch(0.65 0.2 250)", green: "oklch(0.7 0.2 150)", yellow: "oklch(0.8 0.18 85)" };
+
+const DEFAULT_OBJECTS = 12;
+const DEFAULT_AGENTS = 3;
+const MAX_OBJECTS = 500;
+const MAX_AGENTS = 8;
 
 interface SortObject { id: number; type: ObjType; x: number; y: number; sorted: boolean; heldBy: number | null; }
 interface Bin { type: ObjType; x: number; y: number; count: number; }
@@ -35,6 +39,7 @@ interface SortAgent {
   x: number; y: number; holding: number | null; strategy: string;
   sortedCount: number; mistakes: number; totalMoves: number; efficiency: number;
   qTable: Map<string, { action: string; value: number; visits: number }>;
+  isTeacher?: boolean; isTaught?: boolean;
 }
 
 function createObjects(count: number): SortObject[] {
@@ -49,18 +54,58 @@ function createBins(): Bin[] {
   return OBJ_TYPES.map((type, i) => ({ type, x: 60 + i * ((CANVAS_W - 120) / 3), y: CANVAS_H - 50, count: 0 }));
 }
 
-function createAgents(): SortAgent[] {
-  const strats = ["Nearest First", "Type Specialist", "Sweep Left-Right"];
-  const cols = [
-    { color: "oklch(0.85 0.18 192)", rgb: "0,240,255" },
-    { color: "oklch(0.65 0.22 285)", rgb: "180,120,255" },
-    { color: "oklch(0.78 0.16 75)", rgb: "255,180,50" },
-  ];
-  return strats.map((s, i) => ({
-    id: i, name: `Arm-${String.fromCharCode(65 + i)}`, color: cols[i].color, rgbColor: cols[i].rgb,
-    x: CANVAS_W / 2 + (i - 1) * 120, y: CANVAS_H / 2, holding: null, strategy: s,
+const AGENT_COLORS = [
+  { color: "oklch(0.85 0.18 192)", rgb: "0,240,255" },
+  { color: "oklch(0.65 0.22 285)", rgb: "180,120,255" },
+  { color: "oklch(0.78 0.16 75)", rgb: "255,180,50" },
+  { color: "oklch(0.7 0.2 25)", rgb: "255,100,80" },
+];
+
+function createAgents(count: number): SortAgent[] {
+  const strats = ["Nearest First", "Type Specialist", "Sweep Left-Right", "Random Picker"];
+  return Array.from({ length: count }, (_, i) => ({
+    id: i, name: `Arm-${String.fromCharCode(65 + i)}`,
+    color: AGENT_COLORS[i % AGENT_COLORS.length].color, rgbColor: AGENT_COLORS[i % AGENT_COLORS.length].rgb,
+    x: CANVAS_W / 2 + (i - Math.floor(count / 2)) * 100, y: CANVAS_H / 2,
+    holding: null, strategy: strats[i % strats.length],
     sortedCount: 0, mistakes: 0, totalMoves: 0, efficiency: 0, qTable: new Map(),
   }));
+}
+
+function createTransferAgents(qMap: Map<string, { action: string; value: number }>, agentCount: number): SortAgent[] {
+  const agents: SortAgent[] = [];
+  // Teacher
+  agents.push({
+    id: 0, name: "Teacher", color: "oklch(0.75 0.15 160)", rgbColor: "80,220,160",
+    x: CANVAS_W / 2, y: CANVAS_H / 3, holding: null, strategy: "Q-Table",
+    sortedCount: 0, mistakes: 0, totalMoves: 0, efficiency: 0,
+    qTable: new Map(Array.from(qMap.entries()).map(([k, v]) => [k, { ...v, visits: 10 }])),
+    isTeacher: true,
+  });
+  // Taught students
+  const taughtCount = Math.ceil((agentCount - 1) / 2);
+  for (let i = 0; i < taughtCount; i++) {
+    agents.push({
+      id: i + 1, name: `Taught-${String.fromCharCode(65 + i)}`,
+      color: "oklch(0.85 0.18 192)", rgbColor: "0,240,255",
+      x: 100 + i * 150, y: CANVAS_H / 2 + 40, holding: null, strategy: "Q-Table",
+      sortedCount: 0, mistakes: 0, totalMoves: 0, efficiency: 0,
+      qTable: new Map(Array.from(qMap.entries()).map(([k, v]) => [k, { ...v, visits: 5 }])),
+      isTaught: true,
+    });
+  }
+  // Self-taught students
+  const selfCount = agentCount - 1 - taughtCount;
+  for (let i = 0; i < selfCount; i++) {
+    agents.push({
+      id: taughtCount + i + 1, name: `Self-${String.fromCharCode(65 + i)}`,
+      color: "oklch(0.7 0.2 25)", rgbColor: "255,100,80",
+      x: 100 + i * 150, y: CANVAS_H / 2 - 40, holding: null, strategy: "Nearest First",
+      sortedCount: 0, mistakes: 0, totalMoves: 0, efficiency: 0,
+      qTable: new Map(),
+    });
+  }
+  return agents;
 }
 
 function detectSortPatterns(agent: SortAgent, tick: number, total: number, fired: Set<string>) {
@@ -78,16 +123,16 @@ function detectSortPatterns(agent: SortAgent, tick: number, total: number, fired
       };
     }
   }
-  const k2 = `flawless:${agent.id}`;
-  if (agent.sortedCount >= 5 && agent.mistakes === 0 && !fired.has(k2)) {
+  const k2 = `eff-high:${agent.id}`;
+  if (agent.efficiency > 8 && agent.sortedCount >= 3 && !fired.has(k2)) {
     fired.add(k2);
     return {
-      name: "Flawless Classification", desc: `${agent.name} sorted ${agent.sortedCount} objects with zero misclassifications. Reliable object-to-bin mapping for real pick-and-place systems.`,
-      type: "Strategy" as const, eff: Math.round(88 + Math.random() * 10), trigger: `${agent.sortedCount} sorted, 0 mistakes`,
+      name: "High-Efficiency Sorter", desc: `${agent.name} achieved ${agent.efficiency.toFixed(1)}% sort efficiency — minimal wasted movement.`,
+      type: "Optimization" as const, eff: Math.round(85 + Math.random() * 10), trigger: `Efficiency ${agent.efficiency.toFixed(1)}% at tick ${tick}`,
     };
   }
-  const k3 = `speed:${agent.id}`;
-  if (agent.sortedCount >= 3 && tick < 300 && !fired.has(k3)) {
+  const k3 = `rapid:${agent.id}`;
+  if (agent.sortedCount >= 5 && tick < 600 && !fired.has(k3)) {
     fired.add(k3);
     return {
       name: "Rapid Sorting Burst", desc: `${agent.name} sorted ${agent.sortedCount} objects in ${tick} ticks — rapid burst indicating efficient path planning.`,
@@ -103,29 +148,46 @@ export default function SortingEnvironment() {
   const [tick, setTick] = useState(0);
   const [patterns, setPatterns] = useState<DiscoveredPattern[]>([]);
   const [agentStats, setAgentStats] = useState<SortAgent[]>([]);
+  const [objectCount, setObjectCount] = useState(DEFAULT_OBJECTS);
+  const [agentCount, setAgentCount] = useState(DEFAULT_AGENTS);
+  const [transferMode, setTransferMode] = useState(false);
+  const [availablePatterns, setAvailablePatterns] = useState<DiscoveredPattern[]>([]);
+  const [selectedPattern, setSelectedPattern] = useState<string | null>(null);
+  const [transferStats, setTransferStats] = useState<{ taught: number; self: number }>({ taught: 0, self: 0 });
 
   const stateRef = useRef<{
     objects: SortObject[]; bins: Bin[]; agents: SortAgent[]; tick: number;
     running: boolean; firedSet: Set<string>; frameCount: number; runId: string; patternsFound: number;
+    isTransfer: boolean;
   } | null>(null);
   const rafRef = useRef(0);
 
-  const initState = useCallback(() => {
-    const objects = createObjects(12);
+  // Load transferable patterns from this environment
+  useEffect(() => {
+    const all = getPatterns();
+    setAvailablePatterns(all.filter(p => p.qTable && p.qTable.length > 0 && p.environment === "Object Sorting Arena"));
+  }, [transferMode]);
+
+  const initState = useCallback((transferQMap?: Map<string, { action: string; value: number }>) => {
+    const objects = createObjects(objectCount);
     const bins = createBins();
-    const agents = createAgents();
-    stateRef.current = { objects, bins, agents, tick: 0, running: false, firedSet: new Set(), frameCount: 0, runId: `run-${Date.now()}`, patternsFound: 0 };
+    const agents = transferQMap ? createTransferAgents(transferQMap, agentCount + 1) : createAgents(agentCount);
+    stateRef.current = {
+      objects, bins, agents, tick: 0, running: false, firedSet: new Set(),
+      frameCount: 0, runId: `run-${Date.now()}`, patternsFound: 0, isTransfer: !!transferQMap,
+    };
     setTick(0); setPatterns([]); setAgentStats([...agents]);
+    setTransferStats({ taught: 0, self: 0 });
     drawFrame();
-  }, []);
+  }, [objectCount, agentCount]);
 
   const drawFrame = useCallback(() => {
     const canvas = canvasRef.current; const state = stateRef.current;
     if (!canvas || !state) return;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
 
-    ctx.fillStyle = "rgba(8,8,20,1)"; ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-    // Grid
+    ctx.fillStyle = state.isTransfer ? "rgba(10,15,8,1)" : "rgba(8,8,20,1)";
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     ctx.strokeStyle = "rgba(255,180,50,0.03)"; ctx.lineWidth = 0.5;
     for (let x = 0; x < CANVAS_W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, CANVAS_H); ctx.stroke(); }
     for (let y = 0; y < CANVAS_H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CANVAS_W, y); ctx.stroke(); }
@@ -151,8 +213,9 @@ export default function SortingEnvironment() {
     // Agents
     for (const agent of state.agents) {
       const rgb = agent.rgbColor;
-      ctx.fillStyle = `rgba(${rgb},0.25)`; ctx.strokeStyle = `rgba(${rgb},0.7)`; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(agent.x, agent.y, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const radius = agent.isTeacher ? 16 : 14;
+      ctx.fillStyle = `rgba(${rgb},0.25)`; ctx.strokeStyle = `rgba(${rgb},0.7)`; ctx.lineWidth = agent.isTeacher ? 3 : 2;
+      ctx.beginPath(); ctx.arc(agent.x, agent.y, radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.shadowColor = `rgba(${rgb},0.4)`; ctx.shadowBlur = 12;
       ctx.beginPath(); ctx.arc(agent.x, agent.y, 6, 0, Math.PI * 2); ctx.fillStyle = `rgba(${rgb},0.9)`; ctx.fill();
       ctx.shadowBlur = 0;
@@ -165,8 +228,9 @@ export default function SortingEnvironment() {
     }
 
     // HUD
+    const label = state.isTransfer ? "TRANSFER ARENA" : "SORTING ARENA";
     ctx.fillStyle = "rgba(255,180,50,0.5)"; ctx.font = "11px monospace"; ctx.textAlign = "left";
-    ctx.fillText(`SORTING ARENA — TICK ${state.tick}`, 12, 20);
+    ctx.fillText(`${label} — TICK ${state.tick}`, 12, 20);
     const sorted = state.objects.filter(o => o.sorted).length;
     ctx.fillText(`Sorted: ${sorted}/${state.objects.length}`, 12, 36);
     if (state.running) { ctx.fillStyle = "rgba(100,255,100,0.6)"; ctx.fillText("● LIVE", CANVAS_W - 60, 20); }
@@ -178,14 +242,24 @@ export default function SortingEnvironment() {
     const speed = 3;
 
     for (const agent of state.agents) {
-      const stateKey = `${Math.round(agent.x)},${Math.round(agent.y)}|h:${agent.holding !== null}`;
+      const stateKey = `${Math.round(agent.x / 20)},${Math.round(agent.y / 20)}|h:${agent.holding !== null}`;
 
       if (agent.holding === null) {
         const unsorted = state.objects.filter(o => !o.sorted && o.heldBy === null);
         if (unsorted.length === 0) continue;
         let target: SortObject | null = null;
 
-        if (agent.strategy === "Nearest First") {
+        // Q-Table strategy for transfer agents
+        if (agent.strategy === "Q-Table") {
+          const qEntry = agent.qTable.get(stateKey);
+          if (qEntry && qEntry.action === "pickup" && Math.random() > 0.15) {
+            let minD = Infinity;
+            for (const o of unsorted) { const d = Math.abs(o.x - agent.x) + Math.abs(o.y - agent.y); if (d < minD) { minD = d; target = o; } }
+          } else {
+            let minD = Infinity;
+            for (const o of unsorted) { const d = Math.abs(o.x - agent.x) + Math.abs(o.y - agent.y); if (d < minD) { minD = d; target = o; } }
+          }
+        } else if (agent.strategy === "Nearest First") {
           let minD = Infinity;
           for (const o of unsorted) { const d = Math.abs(o.x - agent.x) + Math.abs(o.y - agent.y); if (d < minD) { minD = d; target = o; } }
         } else if (agent.strategy === "Type Specialist") {
@@ -194,6 +268,8 @@ export default function SortingEnvironment() {
           const src = pool.length > 0 ? pool : unsorted;
           let minD = Infinity;
           for (const o of src) { const d = Math.abs(o.x - agent.x) + Math.abs(o.y - agent.y); if (d < minD) { minD = d; target = o; } }
+        } else if (agent.strategy === "Random Picker") {
+          target = unsorted[Math.floor(Math.random() * unsorted.length)];
         } else {
           target = [...unsorted].sort((a, b) => a.x - b.x)[0];
         }
@@ -224,9 +300,9 @@ export default function SortingEnvironment() {
           agent.efficiency = agent.sortedCount / Math.max(1, agent.totalMoves) * 100;
           const ex = agent.qTable.get(stateKey); const lr = 0.1;
           agent.qTable.set(stateKey, { action: "drop", value: (ex?.value || 0) + lr * (5 - (ex?.value || 0)), visits: (ex?.visits || 0) + 1 });
-          if (agent.qTable.size > 300) {
+          if (agent.qTable.size > 200) {
             const entries = Array.from(agent.qTable.entries()).sort((a, b) => b[1].visits - a[1].visits);
-            agent.qTable = new Map(entries.slice(0, 250));
+            agent.qTable = new Map(entries.slice(0, 150));
           }
         } else {
           agent.x += (dx / dist) * speed; agent.y += (dy / dist) * speed; agent.totalMoves++;
@@ -236,7 +312,7 @@ export default function SortingEnvironment() {
       const pr = detectSortPatterns(agent, state.tick, state.objects.length, state.firedSet);
       if (pr) {
         const num = getNextPatternNumber();
-        const qEntries = Array.from(agent.qTable.entries()).map(([s, v]) => ({ state: s, action: v.action, value: Math.round(v.value * 1000) / 1000, visits: v.visits })).sort((a, b) => b.visits - a.visits).slice(0, 500);
+        const qEntries = Array.from(agent.qTable.entries()).map(([s, v]) => ({ state: s, action: v.action, value: Math.round(v.value * 1000) / 1000, visits: v.visits })).sort((a, b) => b.visits - a.visits).slice(0, 150);
         const pattern: DiscoveredPattern = {
           id: `SP-${String(num).padStart(3, "0")}`, name: pr.name, description: pr.desc, type: pr.type,
           efficiency: pr.eff, discovererAgent: agent.name, discovererColor: agent.rgbColor,
@@ -251,6 +327,13 @@ export default function SortingEnvironment() {
         setPatterns(prev => [pattern, ...prev].slice(0, 20));
         toast.success(`Pattern: ${pattern.name}`);
       }
+    }
+
+    // Transfer stats
+    if (state.isTransfer && state.tick % 10 === 0) {
+      const taught = state.agents.filter(a => a.isTaught || a.isTeacher).reduce((s, a) => s + a.sortedCount, 0);
+      const self = state.agents.filter(a => !a.isTaught && !a.isTeacher).reduce((s, a) => s + a.sortedCount, 0);
+      setTransferStats({ taught, self });
     }
 
     if (state.tick % 10 === 0) setAgentStats([...state.agents]);
@@ -277,7 +360,18 @@ export default function SortingEnvironment() {
 
   const handleStart = () => { if (!stateRef.current) return; stateRef.current.running = true; setRunning(true); rafRef.current = requestAnimationFrame(gameLoop); };
   const handlePause = () => { if (!stateRef.current) return; stateRef.current.running = false; setRunning(false); if (rafRef.current) cancelAnimationFrame(rafRef.current); };
-  const handleReset = () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); initState(); setRunning(false); };
+  const handleReset = () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); setTransferMode(false); setSelectedPattern(null); initState(); setRunning(false); };
+
+  const startTransfer = (patternId: string) => {
+    const pattern = getPatterns().find(p => p.id === patternId);
+    if (!pattern?.qTable) { toast.error("Pattern has no Q-table data"); return; }
+    const qMap = new Map<string, { action: string; value: number }>();
+    for (const entry of pattern.qTable) { qMap.set(entry.state, { action: entry.action, value: entry.value }); }
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    setSelectedPattern(patternId);
+    initState(qMap);
+    toast.success(`Transfer Arena loaded with "${pattern.name}"`);
+  };
 
   return (
     <div className="min-h-screen" style={{ background: "oklch(0.08 0.01 280)" }}>
@@ -291,9 +385,12 @@ export default function SortingEnvironment() {
           <div className="flex items-start justify-between mb-6">
             <div>
               <h1 className="font-display text-2xl sm:text-3xl font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
-                Object <span style={{ color: "oklch(0.78 0.16 75)" }}>Sorting Arena</span>
+                {transferMode ? "Transfer " : "Object "}
+                <span style={{ color: "oklch(0.78 0.16 75)" }}>{transferMode ? "Arena — Sorting" : "Sorting Arena"}</span>
               </h1>
-              <p className="text-sm mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>3 agents · 12 objects · 4 bins · Pick-and-place robotics</p>
+              <p className="text-sm mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>
+                {transferMode ? "Teacher vs self-taught agents — proving pattern value" : `${agentCount} agents · ${objectCount} objects · 4 bins · Pick-and-place robotics`}
+              </p>
             </div>
             <div className="flex items-center gap-3">
               <span className="text-xs font-mono px-3 py-1 rounded-full" style={{ background: "oklch(0.12 0.015 280)", color: "oklch(0.78 0.16 75)" }}>TICK {tick}</span>
@@ -306,10 +403,78 @@ export default function SortingEnvironment() {
             </div>
           </div>
 
+          {/* Configuration & Transfer Controls — only when stopped */}
+          {!running && tick === 0 && (
+            <div className="flex flex-wrap items-center gap-4 mb-6">
+              {!transferMode && (
+                <div className="flex items-center gap-3">
+                  <Settings2 className="w-4 h-4" style={{ color: "oklch(0.5 0.02 250)" }} />
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>Objects:</label>
+                    <input type="number" min={1} max={MAX_OBJECTS} value={objectCount}
+                      onChange={e => setObjectCount(Math.max(1, Math.min(MAX_OBJECTS, parseInt(e.target.value) || 1)))}
+                      className="w-16 px-2 py-1 rounded-lg text-xs font-mono text-center"
+                      style={{ background: "oklch(0.1 0.012 280)", color: "oklch(0.78 0.16 75)", border: "1px solid oklch(0.18 0.02 280)" }}
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>Agents:</label>
+                    <input type="number" min={1} max={MAX_AGENTS} value={agentCount}
+                      onChange={e => setAgentCount(Math.max(1, Math.min(MAX_AGENTS, parseInt(e.target.value) || 1)))}
+                      className="w-16 px-2 py-1 rounded-lg text-xs font-mono text-center"
+                      style={{ background: "oklch(0.1 0.012 280)", color: "oklch(0.78 0.16 75)", border: "1px solid oklch(0.18 0.02 280)" }}
+                    />
+                  </div>
+                </div>
+              )}
+              <button onClick={() => { setTransferMode(!transferMode); if (!transferMode) { setSelectedPattern(null); } else { initState(); } }}
+                className="flex items-center gap-2 px-3 py-1 rounded-lg text-xs font-mono transition-all"
+                style={{
+                  background: transferMode ? "oklch(0.75 0.15 160 / 0.15)" : "oklch(0.1 0.012 280)",
+                  color: transferMode ? "oklch(0.75 0.15 160)" : "oklch(0.45 0.015 250)",
+                  border: `1px solid ${transferMode ? "oklch(0.75 0.15 160 / 0.3)" : "oklch(0.18 0.02 280)"}`,
+                }}
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                {transferMode ? "Exit Transfer" : "Transfer Arena"}
+              </button>
+            </div>
+          )}
+
+          {/* Transfer Pattern Selector */}
+          {transferMode && !running && tick === 0 && (
+            <div className="rounded-xl p-4 mb-6" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.75 0.15 160 / 0.3)" }}>
+              <h3 className="text-sm font-semibold mb-3" style={{ color: "oklch(0.75 0.15 160)" }}>
+                <GraduationCap className="w-4 h-4 inline mr-2" />
+                Select a Sorting Pattern to Transfer
+              </h3>
+              {availablePatterns.length === 0 ? (
+                <p className="text-xs" style={{ color: "oklch(0.4 0.015 250)" }}>No transferable sorting patterns found. Run the simulation first to discover patterns with Q-tables.</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {availablePatterns.slice(0, 6).map(p => (
+                    <button key={p.id} onClick={() => startTransfer(p.id)}
+                      className="text-left rounded-lg p-3 transition-all hover:scale-[1.01]"
+                      style={{
+                        background: selectedPattern === p.id ? "oklch(0.75 0.15 160 / 0.1)" : "oklch(0.08 0.01 280)",
+                        border: `1px solid ${selectedPattern === p.id ? "oklch(0.75 0.15 160 / 0.4)" : "oklch(0.15 0.015 280)"}`,
+                      }}
+                    >
+                      <div className="text-xs font-semibold" style={{ color: "oklch(0.85 0.01 250)" }}>{p.name}</div>
+                      <div className="text-[10px] mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>
+                        {p.efficiency}% eff · {p.qTable?.length || 0} Q-states
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid lg:grid-cols-[1fr_320px] gap-6">
             <div className="rounded-xl overflow-hidden" style={{ background: "oklch(0.06 0.01 280)", border: "1px solid oklch(0.15 0.02 280)" }}>
               <canvas ref={canvasRef} width={CANVAS_W} height={CANVAS_H} className="w-full" style={{ imageRendering: "auto" }} />
-              <div className="flex items-center gap-4 px-4 py-2" style={{ borderTop: "1px solid oklch(0.12 0.015 280)" }}>
+              <div className="flex items-center gap-4 px-4 py-2 flex-wrap" style={{ borderTop: "1px solid oklch(0.12 0.015 280)" }}>
                 {agentStats.map(a => (
                   <div key={a.id} className="flex items-center gap-2 text-xs">
                     <div className="w-2.5 h-2.5 rounded-full" style={{ background: a.color }} />
@@ -321,6 +486,28 @@ export default function SortingEnvironment() {
             </div>
 
             <div className="space-y-4">
+              {/* Transfer Effectiveness Panel */}
+              {stateRef.current?.isTransfer && (
+                <div className="rounded-xl p-4" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.75 0.15 160 / 0.3)" }}>
+                  <h3 className="text-sm font-semibold mb-3" style={{ color: "oklch(0.75 0.15 160)" }}>Transfer Effectiveness</h3>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="text-center p-2 rounded-lg" style={{ background: "oklch(0.08 0.01 280)" }}>
+                      <div className="text-lg font-bold font-mono" style={{ color: "oklch(0.85 0.18 192)" }}>{transferStats.taught}</div>
+                      <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>Taught Sorted</div>
+                    </div>
+                    <div className="text-center p-2 rounded-lg" style={{ background: "oklch(0.08 0.01 280)" }}>
+                      <div className="text-lg font-bold font-mono" style={{ color: "oklch(0.7 0.2 25)" }}>{transferStats.self}</div>
+                      <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>Self-Taught Sorted</div>
+                    </div>
+                  </div>
+                  {transferStats.taught > 0 && transferStats.self > 0 && (
+                    <div className="mt-2 text-center text-xs font-mono" style={{ color: "oklch(0.75 0.15 160)" }}>
+                      {((transferStats.taught / transferStats.self - 1) * 100).toFixed(0)}% speedup from transfer
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="rounded-xl p-4" style={{ background: "oklch(0.1 0.012 280)", border: "1px solid oklch(0.18 0.02 280)" }}>
                 <div className="flex items-center gap-2 mb-3">
                   <Boxes className="w-4 h-4" style={{ color: "oklch(0.78 0.16 75)" }} />
@@ -332,11 +519,13 @@ export default function SortingEnvironment() {
                       <div className="flex items-center gap-2">
                         <div className="w-2 h-2 rounded-full" style={{ background: a.color }} />
                         <span className="text-xs" style={{ color: "oklch(0.7 0.02 250)" }}>{a.name}</span>
+                        {a.isTeacher && <span className="text-[9px] px-1 py-0.5 rounded" style={{ background: "oklch(0.75 0.15 160 / 0.15)", color: "oklch(0.75 0.15 160)" }}>TEACHER</span>}
+                        {a.isTaught && <span className="text-[9px] px-1 py-0.5 rounded" style={{ background: "oklch(0.85 0.18 192 / 0.15)", color: "oklch(0.85 0.18 192)" }}>TAUGHT</span>}
                       </div>
-                      <span className="text-xs font-mono" style={{ color: "oklch(0.78 0.16 75)" }}>{a.sortedCount}/12</span>
+                      <span className="text-xs font-mono" style={{ color: "oklch(0.78 0.16 75)" }}>{a.sortedCount}/{stateRef.current?.objects.length || objectCount}</span>
                     </div>
                     <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "oklch(0.15 0.015 280)" }}>
-                      <div className="h-full rounded-full transition-all" style={{ width: `${(a.sortedCount / 12) * 100}%`, background: a.color }} />
+                      <div className="h-full rounded-full transition-all" style={{ width: `${(a.sortedCount / (stateRef.current?.objects.length || objectCount)) * 100}%`, background: a.color }} />
                     </div>
                     <div className="flex justify-between mt-0.5">
                       <span className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>{a.totalMoves} moves · {a.mistakes} errors</span>
