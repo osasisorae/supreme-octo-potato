@@ -101,12 +101,15 @@ export default function Home() {
 
         <div className="container relative z-10 pt-24 pb-16">
           <div className="max-w-3xl">
-            <motion.div
+            <motion.a
+              href="https://tsoc.site/"
+              target="_blank"
+              rel="noopener noreferrer"
               initial="hidden"
               animate="visible"
               variants={fadeUp}
               custom={0}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono tracking-wide mb-8"
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono tracking-wide mb-8 hover:opacity-80 transition-opacity cursor-pointer"
               style={{
                 background: "oklch(0.85 0.18 192 / 0.1)",
                 border: "1px solid oklch(0.85 0.18 192 / 0.2)",
@@ -115,7 +118,7 @@ export default function Home() {
             >
               <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: "oklch(0.85 0.18 192)" }} />
               Inspired by "The Spirit of Complexity"
-            </motion.div>
+            </motion.a>
 
             <motion.h1
               initial="hidden"
@@ -454,7 +457,7 @@ export default function Home() {
             </span>
           </div>
           <p className="text-xs" style={{ color: "oklch(0.4 0.015 250)" }}>
-            Inspired by "The Spirit of Complexity" by Osarenren Isorae. Built on Surge.
+            Inspired by <a href="https://tsoc.site/" target="_blank" rel="noopener noreferrer" style={{ color: 'oklch(0.85 0.18 192)', textDecoration: 'underline' }}>"The Spirit of Complexity"</a> by Osarenren Isorae. Built on Surge.
           </p>
         </div>
       </footer>

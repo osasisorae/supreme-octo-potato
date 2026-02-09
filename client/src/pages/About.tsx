@@ -74,7 +74,7 @@ export default function About() {
               <span style={{ color: "oklch(0.85 0.18 192)" }}>SpiritVerse</span>
             </h1>
             <p className="text-lg max-w-2xl mx-auto" style={{ color: "oklch(0.6 0.02 250)" }}>
-              SpiritVerse brings the technology imagined in the novel "The Spirit of Complexity"
+              SpiritVerse brings the technology imagined in the novel <a href="https://tsoc.site/" target="_blank" rel="noopener noreferrer" style={{ color: 'oklch(0.85 0.18 192)', textDecoration: 'underline' }}>"The Spirit of Complexity"</a>{" "}
               by Osarenren Isorae to life — combining AI meta-learning with tokenized knowledge economies.
             </p>
           </motion.div>
@@ -103,9 +103,11 @@ export default function About() {
                 >
                   <img src={PATTERN_IMG} alt="The Spirit of Complexity" className="w-full h-full object-cover opacity-70" />
                 </div>
-                <h3 className="font-display text-sm font-semibold text-center" style={{ color: "oklch(0.9 0.005 250)" }}>
-                  The Spirit of Complexity
-                </h3>
+                <a href="https://tsoc.site/" target="_blank" rel="noopener noreferrer" className="hover:opacity-80 transition-opacity">
+                  <h3 className="font-display text-sm font-semibold text-center" style={{ color: "oklch(0.85 0.18 192)" }}>
+                    The Spirit of Complexity
+                  </h3>
+                </a>
                 <p className="text-xs text-center mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>
                   by Osarenren Isorae
                 </p>
@@ -360,7 +362,7 @@ export default function About() {
             </span>
           </div>
           <p className="text-xs" style={{ color: "oklch(0.4 0.015 250)" }}>
-            Inspired by "The Spirit of Complexity" by Osarenren Isorae. Built on Surge.
+            Inspired by <a href="https://tsoc.site/" target="_blank" rel="noopener noreferrer" style={{ color: 'oklch(0.85 0.18 192)', textDecoration: 'underline' }}>"The Spirit of Complexity"</a> by Osarenren Isorae. Built on Surge.
           </p>
         </div>
       </footer>
