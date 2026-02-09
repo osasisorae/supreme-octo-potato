@@ -8,6 +8,7 @@ import Home from "./pages/Home";
 import Simulation from "./pages/Simulation";
 import Marketplace from "./pages/Marketplace";
 import About from "./pages/About";
+import PatternDetail from "./pages/PatternDetail";
 
 function Router() {
   return (
@@ -15,6 +16,7 @@ function Router() {
       <Route path={"/"} component={Home} />
       <Route path={"/simulation"} component={Simulation} />
       <Route path={"/marketplace"} component={Marketplace} />
+      <Route path={"/pattern/:id"} component={PatternDetail} />
       <Route path={"/about"} component={About} />
       <Route path={"/404"} component={NotFound} />
       <Route component={NotFound} />

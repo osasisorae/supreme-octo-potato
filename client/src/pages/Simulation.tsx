@@ -1,24 +1,30 @@
 /*
  * Design: Bioluminescent Data — Organic Futurism
- * Simulation: Interactive maze with AI agents, real pattern detection, localStorage persistence
- * Memory-safe canvas with capped trails and frame budgeting
+ * Simulation: Two environments — Maze Explorer + Knowledge Transfer Arena
+ * Memory-safe canvas with Q-table tracking and real transfer learning
  */
 import Navigation from "@/components/Navigation";
 import ParticleField from "@/components/ParticleField";
 import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Play, Pause, RotateCcw, Eye, Brain, Sparkles, TrendingUp, Zap, CheckCircle } from "lucide-react";
+import {
+  Play, Pause, RotateCcw, Eye, Brain, Sparkles, TrendingUp,
+  Zap, CheckCircle, GraduationCap, Shuffle, ArrowRight, Download,
+} from "lucide-react";
 import { toast } from "sonner";
-import { detectPatterns, type AgentState } from "@/lib/patternDetector";
-import { savePattern, type DiscoveredPattern } from "@/lib/patternStore";
+import { detectPatterns, updateAgentQTable, encodeState, type AgentState } from "@/lib/patternDetector";
+import { savePattern, getPatterns, type DiscoveredPattern } from "@/lib/patternStore";
+import { Link } from "wouter";
 
 // ---- Constants ----
 const CELL = 20;
 const COLS = 32;
 const ROWS = 22;
-const MAX_TRAIL = 150;          // cap trail length per agent
-const TICK_INTERVAL = 3;        // frames between agent moves
-const MAX_PATTERNS_DISPLAY = 30; // sidebar cap
+const MAX_TRAIL = 150;
+const TICK_INTERVAL = 3;
+const MAX_PATTERNS_DISPLAY = 30;
+
+type Environment = "maze" | "transfer";
 
 const strategies = [
   "Wall Follower",
@@ -35,6 +41,11 @@ const agentColors = [
   "100, 255, 180",
   "255, 100, 150",
 ];
+
+// Transfer arena colors
+const teacherColor = "255, 180, 50";
+const taughtStudentColors = ["0, 240, 255", "100, 255, 180", "180, 120, 255"];
+const selfTaughtColors = ["255, 100, 150", "255, 130, 80"];
 
 // ---- Maze Generation ----
 function generateMaze(cols: number, rows: number): { grid: boolean[][]; openCells: number } {
@@ -67,7 +78,7 @@ function generateMaze(cols: number, rows: number): { grid: boolean[][]; openCell
   return { grid, openCells };
 }
 
-// ---- Agent Movement Strategies ----
+// ---- Agent Movement ----
 function getAvailableDirs(x: number, y: number, mazeGrid: boolean[][]): [number, number][] {
   return (
     [[0, -1], [0, 1], [-1, 0], [1, 0]] as [number, number][]
@@ -76,6 +87,33 @@ function getAvailableDirs(x: number, y: number, mazeGrid: boolean[][]): [number,
     const ny = y + dy;
     return nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && !mazeGrid[ny][nx];
   });
+}
+
+const dirToString = (d: [number, number]) => {
+  if (d[0] === 0 && d[1] === -1) return "up";
+  if (d[0] === 0 && d[1] === 1) return "down";
+  if (d[0] === -1 && d[1] === 0) return "left";
+  return "right";
+};
+
+const stringToDir = (s: string): [number, number] => {
+  if (s === "up") return [0, -1];
+  if (s === "down") return [0, 1];
+  if (s === "left") return [-1, 0];
+  return [1, 0];
+};
+
+function computeReward(agent: AgentState, nx: number, ny: number, goalX: number, goalY: number): number {
+  const prevDist = Math.abs(agent.x - goalX) + Math.abs(agent.y - goalY);
+  const newDist = Math.abs(nx - goalX) + Math.abs(ny - goalY);
+  const posKey = `${nx},${ny}`;
+  let reward = 0;
+  if (newDist < prevDist) reward += 1.0;
+  else if (newDist > prevDist) reward -= 0.3;
+  if (!agent.visitedSet.has(posKey)) reward += 0.5;
+  else reward -= 0.2;
+  if (nx === goalX && ny === goalY) reward += 10.0;
+  return reward;
 }
 
 function moveAgentByStrategy(
@@ -89,21 +127,15 @@ function moveAgentByStrategy(
   const dirs = getAvailableDirs(cx, cy, mazeGrid);
   if (dirs.length === 0) return;
 
-  // Track junction decisions
   if (dirs.length >= 3) agent.junctionDecisions++;
-
-  // Track dead ends
-  if (dirs.length === 1 && agent.trail.length > 2) {
-    agent.deadEndsHit++;
-  }
+  if (dirs.length === 1 && agent.trail.length > 2) agent.deadEndsHit++;
 
   let chosen: [number, number];
 
   switch (strategyIndex) {
-    case 0: { // Wall Follower — prefer right-hand rule
+    case 0: { // Wall Follower
       const ld = agent.lastDirection;
       if (ld) {
-        // Try right, forward, left, back relative to last direction
         const rightOf: Record<string, [number, number]> = {
           "0,-1": [1, 0], "1,0": [0, 1], "0,1": [-1, 0], "-1,0": [0, -1],
         };
@@ -121,7 +153,7 @@ function moveAgentByStrategy(
       }
       break;
     }
-    case 1: { // Spiral Explorer — expanding spiral pattern
+    case 1: { // Spiral Explorer
       const tick = agent.trail.length;
       const spiralDirs: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
       const phase = Math.floor(tick / 8) % 4;
@@ -131,14 +163,14 @@ function moveAgentByStrategy(
         || dirs[Math.floor(Math.random() * dirs.length)];
       break;
     }
-    case 2: { // Random Walk — pure random with slight unvisited preference
+    case 2: { // Random Walk
       const unvisited = dirs.filter(([dx, dy]) => !agent.visitedSet.has(`${cx + dx},${cy + dy}`));
       chosen = unvisited.length > 0 && Math.random() > 0.3
         ? unvisited[Math.floor(Math.random() * unvisited.length)]
         : dirs[Math.floor(Math.random() * dirs.length)];
       break;
     }
-    case 3: { // Greedy Pathfinder — always move toward goal
+    case 3: { // Greedy Pathfinder
       const goalX = COLS - 2;
       const goalY = ROWS - 2;
       const scored = dirs.map(([dx, dy]) => {
@@ -152,10 +184,9 @@ function moveAgentByStrategy(
       chosen = [scored[0].dx, scored[0].dy];
       break;
     }
-    case 4: { // Backtrack Learner — avoid visited cells, backtrack intelligently
+    case 4: { // Backtrack Learner
       const unvisited = dirs.filter(([dx, dy]) => !agent.visitedSet.has(`${cx + dx},${cy + dy}`));
       if (unvisited.length > 0) {
-        // Among unvisited, prefer goal direction
         const goalX = COLS - 2;
         const goalY = ROWS - 2;
         unvisited.sort((a, b) => {
@@ -174,14 +205,13 @@ function moveAgentByStrategy(
       chosen = dirs[0];
   }
 
-  // Track wall follow streak
+  // Track streaks
   if (agent.lastDirection && chosen[0] === agent.lastDirection[0] && chosen[1] === agent.lastDirection[1]) {
     agent.straightRunLength++;
   } else {
     agent.straightRunLength = 0;
   }
 
-  // Track wall-following: check if there's a wall on the right
   const rightOf = (d: [number, number]): [number, number] => [d[1], -d[0]];
   if (agent.lastDirection) {
     const right = rightOf(chosen);
@@ -197,6 +227,12 @@ function moveAgentByStrategy(
   agent.lastDirection = chosen;
   const nx = cx + chosen[0];
   const ny = cy + chosen[1];
+
+  // Compute reward and update Q-table
+  const reward = computeReward(agent, nx, ny, COLS - 2, ROWS - 2);
+  const actionStr = dirToString(chosen);
+  updateAgentQTable(agent, actionStr, reward, mazeGrid, COLS, ROWS, agent.trail.length);
+
   agent.x = nx;
   agent.y = ny;
 
@@ -209,15 +245,115 @@ function moveAgentByStrategy(
   }
 
   agent.trail.push({ x: nx, y: ny });
-  if (agent.trail.length > MAX_TRAIL) {
-    agent.trail.shift();
-  }
+  if (agent.trail.length > MAX_TRAIL) agent.trail.shift();
 
-  // Check goal
   if (Math.abs(nx - (COLS - 2)) < 1 && Math.abs(ny - (ROWS - 2)) < 1) {
     agent.reachedGoal = true;
     agent.goalReachedTick = agent.trail.length;
   }
+}
+
+/** Move agent using a transferred Q-table */
+function moveAgentByQTable(
+  agent: AgentState,
+  mazeGrid: boolean[][],
+  qTableMap: Map<string, { action: string; value: number }>,
+  explorationRate: number,
+): void {
+  if (agent.reachedGoal) return;
+  const cx = Math.round(agent.x);
+  const cy = Math.round(agent.y);
+  const dirs = getAvailableDirs(cx, cy, mazeGrid);
+  if (dirs.length === 0) return;
+
+  if (dirs.length >= 3) agent.junctionDecisions++;
+  if (dirs.length === 1 && agent.trail.length > 2) agent.deadEndsHit++;
+
+  let chosen: [number, number];
+
+  // Look up Q-table
+  const stateKey = encodeState(cx, cy, mazeGrid, COLS, ROWS);
+  const qEntry = qTableMap.get(stateKey);
+
+  if (qEntry && Math.random() > explorationRate) {
+    // Use transferred knowledge
+    const qDir = stringToDir(qEntry.action);
+    const isValid = dirs.some(([dx, dy]) => dx === qDir[0] && dy === qDir[1]);
+    if (isValid) {
+      chosen = qDir;
+    } else {
+      // Q-table action not available, fall back to greedy
+      const goalX = COLS - 2;
+      const goalY = ROWS - 2;
+      const scored = dirs.map(([dx, dy]) => ({
+        dx, dy,
+        score: Math.abs(cx + dx - goalX) + Math.abs(cy + dy - goalY),
+      }));
+      scored.sort((a, b) => a.score - b.score);
+      chosen = [scored[0].dx, scored[0].dy];
+    }
+  } else {
+    // Explore randomly with unvisited preference
+    const unvisited = dirs.filter(([dx, dy]) => !agent.visitedSet.has(`${cx + dx},${cy + dy}`));
+    chosen = unvisited.length > 0
+      ? unvisited[Math.floor(Math.random() * unvisited.length)]
+      : dirs[Math.floor(Math.random() * dirs.length)];
+  }
+
+  if (agent.lastDirection && chosen[0] === agent.lastDirection[0] && chosen[1] === agent.lastDirection[1]) {
+    agent.straightRunLength++;
+  } else {
+    agent.straightRunLength = 0;
+  }
+
+  agent.lastDirection = chosen;
+  const nx = cx + chosen[0];
+  const ny = cy + chosen[1];
+
+  const reward = computeReward(agent, nx, ny, COLS - 2, ROWS - 2);
+  updateAgentQTable(agent, dirToString(chosen), reward, mazeGrid, COLS, ROWS, agent.trail.length);
+
+  agent.x = nx;
+  agent.y = ny;
+
+  const posKey = `${nx},${ny}`;
+  if (!agent.visitedSet.has(posKey)) {
+    agent.visitedSet.add(posKey);
+    agent.totalCellsExplored++;
+  } else {
+    agent.backtrackCount++;
+  }
+
+  agent.trail.push({ x: nx, y: ny });
+  if (agent.trail.length > MAX_TRAIL) agent.trail.shift();
+
+  if (Math.abs(nx - (COLS - 2)) < 1 && Math.abs(ny - (ROWS - 2)) < 1) {
+    agent.reachedGoal = true;
+    agent.goalReachedTick = agent.trail.length;
+  }
+}
+
+function createAgent(id: number, name: string, color: string): AgentState {
+  return {
+    id,
+    name,
+    color,
+    x: 1,
+    y: 1,
+    trail: [{ x: 1, y: 1 }],
+    visitedSet: new Set(["1,1"]),
+    backtrackCount: 0,
+    straightRunLength: 0,
+    wallFollowStreak: 0,
+    junctionDecisions: 0,
+    deadEndsHit: 0,
+    lastDirection: null,
+    reachedGoal: false,
+    goalReachedTick: null,
+    totalCellsExplored: 1,
+    qTable: new Map(),
+    trace: [],
+  };
 }
 
 // ---- Component ----
@@ -226,16 +362,28 @@ export default function Simulation() {
   const animRef = useRef<number>(0);
   const [running, setRunning] = useState(false);
   const [tick, setTick] = useState(0);
-  const [agentDisplay, setAgentDisplay] = useState<{ name: string; color: string; efficiency: number; reachedGoal: boolean; patternsFound: number }[]>([]);
+  const [agentDisplay, setAgentDisplay] = useState<{
+    name: string; color: string; efficiency: number;
+    reachedGoal: boolean; patternsFound: number;
+    hasTransfer?: boolean;
+  }[]>([]);
   const [patterns, setPatterns] = useState<DiscoveredPattern[]>([]);
-  const [selectedAgent, setSelectedAgent] = useState<number | null>(null);
   const [newPatternFlash, setNewPatternFlash] = useState<string | null>(null);
+  const [environment, setEnvironment] = useState<Environment>("maze");
+  const [selectedPattern, setSelectedPattern] = useState<string | null>(null);
+  const [availablePatterns, setAvailablePatterns] = useState<DiscoveredPattern[]>([]);
+  const [transferStats, setTransferStats] = useState<{
+    taught: { reached: number; total: number; avgTicks: number };
+    selfTaught: { reached: number; total: number; avgTicks: number };
+  } | null>(null);
 
   const mazeRef = useRef<{ grid: boolean[][]; openCells: number }>({ grid: [], openCells: 0 });
   const agentsRef = useRef<AgentState[]>([]);
   const runningRef = useRef(false);
   const firedDetectorsRef = useRef(new Set<string>());
   const sessionPatternsRef = useRef<DiscoveredPattern[]>([]);
+  const environmentRef = useRef<Environment>("maze");
+  const transferQTableRef = useRef<Map<string, { action: string; value: number }> | null>(null);
 
   const initMaze = useCallback(() => {
     const m = generateMaze(COLS, ROWS);
@@ -243,31 +391,52 @@ export default function Simulation() {
     return m;
   }, []);
 
-  const initAgents = useCallback(() => {
-    const newAgents: AgentState[] = Array.from({ length: 5 }, (_, i) => ({
-      id: i,
-      name: strategies[i],
-      color: agentColors[i],
-      x: 1,
-      y: 1,
-      trail: [{ x: 1, y: 1 }],
-      visitedSet: new Set(["1,1"]),
-      backtrackCount: 0,
-      straightRunLength: 0,
-      wallFollowStreak: 0,
-      junctionDecisions: 0,
-      deadEndsHit: 0,
-      lastDirection: null,
-      reachedGoal: false,
-      goalReachedTick: null,
-      totalCellsExplored: 1,
-    }));
+  const initMazeAgents = useCallback(() => {
+    const newAgents: AgentState[] = Array.from({ length: 5 }, (_, i) =>
+      createAgent(i, strategies[i], agentColors[i])
+    );
     agentsRef.current = newAgents;
+    firedDetectorsRef.current = new Set();
+    sessionPatternsRef.current = [];
+    transferQTableRef.current = null;
+    setPatterns([]);
+    setTick(0);
+    setTransferStats(null);
+    updateAgentDisplay(newAgents, 0);
+  }, []);
+
+  const initTransferAgents = useCallback((qTable: Map<string, { action: string; value: number }>) => {
+    const agents: AgentState[] = [];
+    // Teacher (already solved — we show them at goal)
+    const teacher = createAgent(0, "Teacher (Source)", teacherColor);
+    teacher.reachedGoal = true;
+    teacher.goalReachedTick = 0;
+    teacher.x = COLS - 2;
+    teacher.y = ROWS - 2;
+    agents.push(teacher);
+
+    // 3 taught students (have the Q-table)
+    for (let i = 0; i < 3; i++) {
+      const s = createAgent(i + 1, `Student ${i + 1} (Taught)`, taughtStudentColors[i]);
+      s.hasTransferredKnowledge = true;
+      agents.push(s);
+    }
+
+    // 2 self-taught students (no Q-table)
+    for (let i = 0; i < 2; i++) {
+      const s = createAgent(i + 4, `Student ${i + 4} (Self-taught)`, selfTaughtColors[i]);
+      s.hasTransferredKnowledge = false;
+      agents.push(s);
+    }
+
+    agentsRef.current = agents;
+    transferQTableRef.current = qTable;
     firedDetectorsRef.current = new Set();
     sessionPatternsRef.current = [];
     setPatterns([]);
     setTick(0);
-    updateAgentDisplay(newAgents, 0);
+    setTransferStats(null);
+    updateAgentDisplay(agents, 0);
   }, []);
 
   const updateAgentDisplay = (agents: AgentState[], openCells: number) => {
@@ -278,14 +447,21 @@ export default function Simulation() {
         efficiency: openCells > 0 ? Math.round((a.totalCellsExplored / openCells) * 100) : 0,
         reachedGoal: a.reachedGoal,
         patternsFound: sessionPatternsRef.current.filter((p) => p.discovererAgent === a.name).length,
+        hasTransfer: a.hasTransferredKnowledge,
       }))
     );
   };
 
+  // Load available patterns with Q-tables for transfer arena
+  useEffect(() => {
+    const all = getPatterns();
+    setAvailablePatterns(all.filter((p) => p.qTable && p.qTable.length > 0));
+  }, [environment]);
+
   useEffect(() => {
     initMaze();
-    initAgents();
-  }, [initMaze, initAgents]);
+    initMazeAgents();
+  }, [initMaze, initMazeAgents]);
 
   // Animation loop
   useEffect(() => {
@@ -306,6 +482,7 @@ export default function Simulation() {
         return;
       }
       const currentAgents = agentsRef.current;
+      const env = environmentRef.current;
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -313,7 +490,9 @@ export default function Simulation() {
       for (let y = 0; y < ROWS; y++) {
         for (let x = 0; x < COLS; x++) {
           if (mazeGrid[y]?.[x]) {
-            ctx.fillStyle = "rgba(30, 30, 60, 0.8)";
+            ctx.fillStyle = env === "transfer"
+              ? "rgba(40, 25, 50, 0.8)"
+              : "rgba(30, 30, 60, 0.8)";
             ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
           }
         }
@@ -330,24 +509,42 @@ export default function Simulation() {
       ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL / 2, 0, Math.PI * 2);
       ctx.fill();
 
-      // Move agents on tick interval
+      // Move agents
       if (runningRef.current && frameCount % TICK_INTERVAL === 0) {
+        const currentTick = Math.floor(frameCount / TICK_INTERVAL);
+
         for (let i = 0; i < currentAgents.length; i++) {
-          moveAgentByStrategy(currentAgents[i], mazeGrid, i);
+          const agent = currentAgents[i];
+          if (agent.reachedGoal) continue;
+
+          if (env === "transfer") {
+            // Skip teacher (index 0, already at goal)
+            if (i === 0) continue;
+            if (agent.hasTransferredKnowledge && transferQTableRef.current) {
+              // Taught students use Q-table with low exploration
+              moveAgentByQTable(agent, mazeGrid, transferQTableRef.current, 0.15);
+            } else {
+              // Self-taught students use random walk with greedy bias
+              moveAgentByStrategy(agent, mazeGrid, 2); // Random Walk
+            }
+          } else {
+            moveAgentByStrategy(agent, mazeGrid, i);
+          }
         }
 
-        // Run pattern detection every 10 ticks
-        const currentTick = Math.floor(frameCount / TICK_INTERVAL);
+        // Pattern detection every 10 ticks
         if (currentTick % 10 === 0) {
           for (const agent of currentAgents) {
+            if (agent.id === 0 && env === "transfer") continue; // skip teacher
             const newPatterns = detectPatterns(
               agent,
               currentTick,
               COLS,
               ROWS,
               openCells,
-              `Maze ${COLS}x${ROWS}`,
+              env === "transfer" ? `Transfer Arena ${COLS}x${ROWS}` : `Maze ${COLS}x${ROWS}`,
               firedDetectorsRef.current,
+              mazeGrid,
             );
             for (const p of newPatterns) {
               savePattern(p);
@@ -355,14 +552,31 @@ export default function Simulation() {
               if (sessionPatternsRef.current.length > MAX_PATTERNS_DISPLAY) {
                 sessionPatternsRef.current.length = MAX_PATTERNS_DISPLAY;
               }
-              // Flash notification
               setNewPatternFlash(p.id);
               setTimeout(() => setNewPatternFlash(null), 2000);
             }
           }
         }
 
-        // Update React state every 15 ticks (throttled)
+        // Update transfer stats
+        if (env === "transfer" && currentTick % 20 === 0) {
+          const taught = currentAgents.filter((a) => a.hasTransferredKnowledge);
+          const selfTaught = currentAgents.filter((a) => a.hasTransferredKnowledge === false && a.id !== 0);
+          setTransferStats({
+            taught: {
+              reached: taught.filter((a) => a.reachedGoal).length,
+              total: taught.length,
+              avgTicks: taught.reduce((s, a) => s + (a.goalReachedTick || currentTick), 0) / Math.max(1, taught.length),
+            },
+            selfTaught: {
+              reached: selfTaught.filter((a) => a.reachedGoal).length,
+              total: selfTaught.length,
+              avgTicks: selfTaught.reduce((s, a) => s + (a.goalReachedTick || currentTick), 0) / Math.max(1, selfTaught.length),
+            },
+          });
+        }
+
+        // Throttled React state update
         if (currentTick % 5 === 0) {
           setTick(currentTick);
           setPatterns([...sessionPatternsRef.current]);
@@ -370,7 +584,7 @@ export default function Simulation() {
         }
       }
 
-      // Draw agent trails (only last MAX_TRAIL points)
+      // Draw agent trails
       for (const agent of currentAgents) {
         if (agent.trail.length < 2) continue;
         const startIdx = Math.max(0, agent.trail.length - MAX_TRAIL);
@@ -378,16 +592,33 @@ export default function Simulation() {
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(agent.trail[startIdx].x * CELL + CELL / 2, agent.trail[startIdx].y * CELL + CELL / 2);
-        for (let i = startIdx + 1; i < agent.trail.length; i++) {
-          ctx.lineTo(agent.trail[i].x * CELL + CELL / 2, agent.trail[i].y * CELL + CELL / 2);
+        for (let j = startIdx + 1; j < agent.trail.length; j++) {
+          ctx.lineTo(agent.trail[j].x * CELL + CELL / 2, agent.trail[j].y * CELL + CELL / 2);
         }
         ctx.stroke();
       }
 
       // Draw agents
       for (const agent of currentAgents) {
+        if (agent.id === 0 && env === "transfer") {
+          // Teacher at goal — draw with crown/star
+          ctx.fillStyle = `rgba(${agent.color}, 0.3)`;
+          ctx.beginPath();
+          ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = `rgba(${agent.color}, 0.9)`;
+          ctx.beginPath();
+          ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL / 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          // Draw T for teacher
+          ctx.fillStyle = "rgba(0,0,0,0.7)";
+          ctx.font = "bold 10px monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("T", (COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2);
+          continue;
+        }
         if (agent.reachedGoal) {
-          // Draw at goal with checkmark style
           ctx.fillStyle = `rgba(${agent.color}, 0.3)`;
           ctx.beginPath();
           ctx.arc((COLS - 2) * CELL + CELL / 2, (ROWS - 2) * CELL + CELL / 2, CELL / 2.5, 0, Math.PI * 2);
@@ -404,6 +635,17 @@ export default function Simulation() {
         ctx.beginPath();
         ctx.arc(agent.x * CELL + CELL / 2, agent.y * CELL + CELL / 2, CELL / 3, 0, Math.PI * 2);
         ctx.fill();
+
+        // Draw transfer indicator for taught students
+        if (env === "transfer" && agent.hasTransferredKnowledge) {
+          ctx.strokeStyle = `rgba(${agent.color}, 0.4)`;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 2]);
+          ctx.beginPath();
+          ctx.arc(agent.x * CELL + CELL / 2, agent.y * CELL + CELL / 2, CELL * 0.7, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       }
 
       frameCount++;
@@ -418,7 +660,11 @@ export default function Simulation() {
     runningRef.current = !runningRef.current;
     setRunning(!running);
     if (!running) {
-      toast.success("Simulation started — patterns will be discovered as agents explore");
+      toast.success(
+        environment === "transfer"
+          ? "Transfer Arena started — watch taught vs self-taught students"
+          : "Simulation started — patterns with Q-tables will be discovered"
+      );
     }
   };
 
@@ -426,8 +672,42 @@ export default function Simulation() {
     runningRef.current = false;
     setRunning(false);
     initMaze();
-    initAgents();
-    toast("Maze regenerated — new environment ready");
+    if (environmentRef.current === "transfer" && transferQTableRef.current) {
+      initTransferAgents(transferQTableRef.current);
+    } else {
+      initMazeAgents();
+    }
+    toast("Environment regenerated");
+  };
+
+  const switchEnvironment = (env: Environment) => {
+    runningRef.current = false;
+    setRunning(false);
+    setEnvironment(env);
+    environmentRef.current = env;
+    initMaze();
+    if (env === "maze") {
+      initMazeAgents();
+    }
+    // For transfer, user needs to select a pattern first
+  };
+
+  const startTransferArena = (patternId: string) => {
+    const pattern = getPatterns().find((p) => p.id === patternId);
+    if (!pattern?.qTable) {
+      toast.error("This pattern has no Q-table data for transfer");
+      return;
+    }
+    // Build Q-table map
+    const qMap = new Map<string, { action: string; value: number }>();
+    for (const entry of pattern.qTable) {
+      qMap.set(entry.state, { action: entry.action, value: entry.value });
+    }
+    setSelectedPattern(patternId);
+    environmentRef.current = "transfer";
+    initMaze();
+    initTransferAgents(qMap);
+    toast.success(`Transfer Arena loaded with "${pattern.name}" — press Start to begin`);
   };
 
   return (
@@ -441,13 +721,45 @@ export default function Simulation() {
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
             <div>
               <h1 className="font-display text-2xl sm:text-3xl font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
-                Learning Simulation
+                {environment === "transfer" ? "Knowledge Transfer Arena" : "Learning Simulation"}
               </h1>
               <p className="text-sm mt-1" style={{ color: "oklch(0.5 0.02 250)" }}>
-                Watch AI agents discover unique strategies — patterns are saved to your marketplace
+                {environment === "transfer"
+                  ? "Watch taught students outperform self-taught ones — proving pattern value"
+                  : "AI agents discover strategies and build transferable Q-tables"}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* Environment Selector */}
+              <div
+                className="flex rounded-lg overflow-hidden"
+                style={{ border: "1px solid oklch(0.2 0.02 280)" }}
+              >
+                <button
+                  onClick={() => switchEnvironment("maze")}
+                  className="px-3 py-1.5 text-xs font-display font-medium flex items-center gap-1.5 transition-colors"
+                  style={{
+                    background: environment === "maze" ? "oklch(0.85 0.18 192 / 0.15)" : "oklch(0.12 0.015 280)",
+                    color: environment === "maze" ? "oklch(0.85 0.18 192)" : "oklch(0.5 0.02 250)",
+                  }}
+                >
+                  <Brain className="w-3.5 h-3.5" />
+                  Maze Explorer
+                </button>
+                <button
+                  onClick={() => switchEnvironment("transfer")}
+                  className="px-3 py-1.5 text-xs font-display font-medium flex items-center gap-1.5 transition-colors"
+                  style={{
+                    background: environment === "transfer" ? "oklch(0.65 0.22 285 / 0.15)" : "oklch(0.12 0.015 280)",
+                    color: environment === "transfer" ? "oklch(0.65 0.22 285)" : "oklch(0.5 0.02 250)",
+                    borderLeft: "1px solid oklch(0.2 0.02 280)",
+                  }}
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  Transfer Arena
+                </button>
+              </div>
+
               <motion.button
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
@@ -481,6 +793,73 @@ export default function Simulation() {
             </div>
           </div>
 
+          {/* Transfer Arena Pattern Selector */}
+          {environment === "transfer" && !selectedPattern && (
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="mb-6 p-5 rounded-xl"
+              style={{
+                background: "oklch(0.1 0.012 280)",
+                border: "1px solid oklch(0.65 0.22 285 / 0.2)",
+              }}
+            >
+              <div className="flex items-center gap-2 mb-3">
+                <GraduationCap className="w-5 h-5" style={{ color: "oklch(0.65 0.22 285)" }} />
+                <h2 className="font-display text-base font-semibold" style={{ color: "oklch(0.9 0.005 250)" }}>
+                  Select a Pattern to Transfer
+                </h2>
+              </div>
+              <p className="text-xs mb-4" style={{ color: "oklch(0.5 0.02 250)" }}>
+                Choose a pattern with a Q-table. Taught students will use this knowledge; self-taught students will learn from scratch.
+                {availablePatterns.length === 0 && " Run the Maze Explorer first to discover patterns with Q-tables."}
+              </p>
+              {availablePatterns.length > 0 ? (
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {availablePatterns.slice(0, 6).map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => startTransferArena(p.id)}
+                      className="p-3 rounded-lg text-left transition-colors"
+                      style={{
+                        background: "oklch(0.13 0.015 280)",
+                        border: "1px solid oklch(0.2 0.02 280)",
+                      }}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="w-2 h-2 rounded-full" style={{ background: `rgb(${p.discovererColor})` }} />
+                        <span className="font-display text-xs font-semibold" style={{ color: "oklch(0.9 0.005 250)" }}>
+                          {p.name}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[10px]">
+                        <span style={{ color: "oklch(0.85 0.18 192)" }}>{p.efficiency}% eff.</span>
+                        <span style={{ color: "oklch(0.65 0.22 285)" }}>{p.qTable?.length} states</span>
+                        <span style={{ color: "oklch(0.5 0.02 250)" }}>{p.discovererAgent}</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <Link href="/simulation">
+                  <motion.button
+                    whileHover={{ scale: 1.03 }}
+                    className="px-4 py-2 rounded-lg text-xs font-display font-medium flex items-center gap-2"
+                    style={{
+                      background: "oklch(0.85 0.18 192 / 0.15)",
+                      color: "oklch(0.85 0.18 192)",
+                      border: "1px solid oklch(0.85 0.18 192 / 0.3)",
+                    }}
+                    onClick={() => switchEnvironment("maze")}
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    Run Maze Explorer First
+                  </motion.button>
+                </Link>
+              )}
+            </motion.div>
+          )}
+
           {/* Main Layout */}
           <div className="grid lg:grid-cols-[1fr_340px] gap-6">
             {/* Simulation Canvas */}
@@ -488,14 +867,16 @@ export default function Simulation() {
               className="rounded-xl overflow-hidden"
               style={{
                 background: "oklch(0.06 0.008 280)",
-                border: "1px solid oklch(0.18 0.02 280)",
+                border: environment === "transfer"
+                  ? "1px solid oklch(0.65 0.22 285 / 0.2)"
+                  : "1px solid oklch(0.18 0.02 280)",
               }}
             >
               <div className="p-4">
                 <div className="flex items-center gap-2 mb-3">
-                  <Eye className="w-4 h-4" style={{ color: "oklch(0.85 0.18 192)" }} />
+                  <Eye className="w-4 h-4" style={{ color: environment === "transfer" ? "oklch(0.65 0.22 285)" : "oklch(0.85 0.18 192)" }} />
                   <span className="font-mono text-xs" style={{ color: "oklch(0.5 0.02 250)" }}>
-                    MAZE ENVIRONMENT — TICK {tick}
+                    {environment === "transfer" ? "TRANSFER ARENA" : "MAZE ENVIRONMENT"} — TICK {tick}
                   </span>
                   {running && (
                     <span className="ml-2 flex items-center gap-1">
@@ -518,17 +899,16 @@ export default function Simulation() {
 
               {/* Agent Legend */}
               <div
-                className="px-4 py-3 flex flex-wrap gap-4 border-t"
+                className="px-4 py-3 flex flex-wrap gap-3 border-t"
                 style={{ borderColor: "oklch(0.15 0.015 280)" }}
               >
                 {agentDisplay.map((agent, i) => (
-                  <button
+                  <div
                     key={i}
-                    onClick={() => setSelectedAgent(selectedAgent === i ? null : i)}
-                    className="flex items-center gap-2 px-2 py-1 rounded-md transition-colors text-xs"
+                    className="flex items-center gap-2 px-2 py-1 rounded-md text-xs"
                     style={{
-                      background: selectedAgent === i ? `rgba(${agent.color}, 0.15)` : "transparent",
-                      border: selectedAgent === i ? `1px solid rgba(${agent.color}, 0.3)` : "1px solid transparent",
+                      background: `rgba(${agent.color}, 0.08)`,
+                      border: `1px solid rgba(${agent.color}, 0.15)`,
                     }}
                   >
                     <span
@@ -544,19 +924,82 @@ export default function Simulation() {
                     {agent.reachedGoal && (
                       <CheckCircle className="w-3 h-3" style={{ color: "oklch(0.78 0.16 75)" }} />
                     )}
-                    {agent.patternsFound > 0 && (
-                      <span className="text-[10px] px-1 rounded" style={{ background: "oklch(0.78 0.16 75 / 0.2)", color: "oklch(0.78 0.16 75)" }}>
-                        {agent.patternsFound}
-                      </span>
+                    {agent.hasTransfer && (
+                      <GraduationCap className="w-3 h-3" style={{ color: "oklch(0.65 0.22 285)" }} />
                     )}
-                  </button>
+                  </div>
                 ))}
               </div>
             </div>
 
             {/* Right Panel */}
             <div className="flex flex-col gap-4">
-              {/* Agent Stats */}
+              {/* Transfer Stats (only in transfer mode) */}
+              {environment === "transfer" && transferStats && (
+                <div
+                  className="rounded-xl p-4"
+                  style={{
+                    background: "linear-gradient(135deg, oklch(0.1 0.02 285 / 0.5), oklch(0.1 0.012 280))",
+                    border: "1px solid oklch(0.65 0.22 285 / 0.2)",
+                  }}
+                >
+                  <div className="flex items-center gap-2 mb-3">
+                    <GraduationCap className="w-4 h-4" style={{ color: "oklch(0.65 0.22 285)" }} />
+                    <span className="font-display text-sm font-semibold" style={{ color: "oklch(0.9 0.005 250)" }}>
+                      Transfer Effectiveness
+                    </span>
+                  </div>
+                  <div className="space-y-3">
+                    <div className="p-3 rounded-lg" style={{ background: "oklch(0.13 0.015 280)" }}>
+                      <div className="text-[10px] font-mono mb-1" style={{ color: "oklch(0.85 0.18 192)" }}>
+                        TAUGHT STUDENTS (with Q-table)
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <div>
+                          <div className="font-display text-lg font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
+                            {transferStats.taught.reached}/{transferStats.taught.total}
+                          </div>
+                          <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>reached goal</div>
+                        </div>
+                        <div>
+                          <div className="font-display text-lg font-bold" style={{ color: "oklch(0.85 0.18 192)" }}>
+                            {Math.round(transferStats.taught.avgTicks)}
+                          </div>
+                          <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>avg ticks</div>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-lg" style={{ background: "oklch(0.13 0.015 280)" }}>
+                      <div className="text-[10px] font-mono mb-1" style={{ color: "oklch(0.65 0.2 25)" }}>
+                        SELF-TAUGHT STUDENTS (no Q-table)
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <div>
+                          <div className="font-display text-lg font-bold" style={{ color: "oklch(0.95 0.005 250)" }}>
+                            {transferStats.selfTaught.reached}/{transferStats.selfTaught.total}
+                          </div>
+                          <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>reached goal</div>
+                        </div>
+                        <div>
+                          <div className="font-display text-lg font-bold" style={{ color: "oklch(0.65 0.2 25)" }}>
+                            {Math.round(transferStats.selfTaught.avgTicks)}
+                          </div>
+                          <div className="text-[10px]" style={{ color: "oklch(0.5 0.02 250)" }}>avg ticks</div>
+                        </div>
+                      </div>
+                    </div>
+                    {transferStats.taught.reached > 0 && transferStats.selfTaught.avgTicks > 0 && (
+                      <div className="text-center py-2">
+                        <span className="text-xs font-display" style={{ color: "oklch(0.78 0.16 75)" }}>
+                          Speedup: {(transferStats.selfTaught.avgTicks / Math.max(1, transferStats.taught.avgTicks)).toFixed(1)}x faster with transfer
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Agent Performance */}
               <div
                 className="rounded-xl p-4"
                 style={{
@@ -631,10 +1074,9 @@ export default function Simulation() {
                     <div className="text-center py-8">
                       <Zap className="w-6 h-6 mx-auto mb-2" style={{ color: "oklch(0.3 0.015 250)" }} />
                       <p className="text-xs" style={{ color: "oklch(0.4 0.015 250)" }}>
-                        Start the simulation to discover patterns.
-                      </p>
-                      <p className="text-[10px] mt-1" style={{ color: "oklch(0.3 0.015 250)" }}>
-                        Patterns are saved to your marketplace automatically.
+                        {environment === "transfer"
+                          ? "Select a pattern and start the arena."
+                          : "Start the simulation to discover patterns."}
                       </p>
                     </div>
                   ) : (
@@ -661,8 +1103,18 @@ export default function Simulation() {
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <div className="font-display text-xs font-semibold" style={{ color: "oklch(0.9 0.005 250)" }}>
-                                {pattern.name}
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-display text-xs font-semibold" style={{ color: "oklch(0.9 0.005 250)" }}>
+                                  {pattern.name}
+                                </span>
+                                {pattern.qTable && pattern.qTable.length > 0 && (
+                                  <span
+                                    className="text-[8px] px-1 py-0.5 rounded font-mono"
+                                    style={{ background: "oklch(0.65 0.22 285 / 0.2)", color: "oklch(0.65 0.22 285)" }}
+                                  >
+                                    Q-TABLE
+                                  </span>
+                                )}
                               </div>
                               <div className="flex items-center gap-2 mt-1">
                                 <span
@@ -674,9 +1126,6 @@ export default function Simulation() {
                                 </span>
                                 <span className="text-[10px] px-1.5 rounded" style={{ background: "oklch(0.18 0.02 280)", color: "oklch(0.6 0.02 250)" }}>
                                   {pattern.type}
-                                </span>
-                                <span className="text-[10px] font-mono" style={{ color: "oklch(0.4 0.015 250)" }}>
-                                  {pattern.id}
                                 </span>
                               </div>
                               <p className="text-[10px] mt-1.5 leading-relaxed" style={{ color: "oklch(0.45 0.015 250)" }}>
@@ -690,6 +1139,12 @@ export default function Simulation() {
                               </span>
                             </div>
                           </div>
+                          {/* View detail link */}
+                          <Link href={`/pattern/${pattern.id}`}>
+                            <span className="text-[10px] mt-2 inline-flex items-center gap-1" style={{ color: "oklch(0.85 0.18 192)" }}>
+                              View Details <ArrowRight className="w-2.5 h-2.5" />
+                            </span>
+                          </Link>
                         </motion.div>
                       ))}
                     </AnimatePresence>

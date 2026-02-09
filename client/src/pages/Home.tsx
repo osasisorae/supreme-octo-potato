@@ -8,6 +8,8 @@ import ParticleField from "@/components/ParticleField";
 import { motion } from "framer-motion";
 import { Link } from "wouter";
 import { Brain, Coins, Network, Sparkles, ArrowRight, Zap, Shield, Globe } from "lucide-react";
+import { getMarketStats } from "@/lib/patternStore";
+import { useState, useEffect } from "react";
 
 const HERO_IMG = "https://private-us-east-1.manuscdn.com/sessionFile/ZKylxXq2Hvk4w865SsBOx2/sandbox/qVAmuDpAdTQKOTqDR5aH4k-img-1_1770603134000_na1fn_aGVyby1iZw.png?x-oss-process=image/resize,w_1920,h_1920/format,webp/quality,q_80&Expires=1798761600&Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9wcml2YXRlLXVzLWVhc3QtMS5tYW51c2Nkbi5jb20vc2Vzc2lvbkZpbGUvWkt5bHhYcTJIdms0dzg2NVNzQk94Mi9zYW5kYm94L3FWQW11RHBBZFRRS09UcURSNWFINGstaW1nLTFfMTc3MDYwMzEzNDAwMF9uYTFmbl9hR1Z5YnkxaVp3LnBuZz94LW9zcy1wcm9jZXNzPWltYWdlL3Jlc2l6ZSx3XzE5MjAsaF8xOTIwL2Zvcm1hdCx3ZWJwL3F1YWxpdHkscV84MCIsIkNvbmRpdGlvbiI6eyJEYXRlTGVzc1RoYW4iOnsiQVdTOkVwb2NoVGltZSI6MTc5ODc2MTYwMH19fV19&Key-Pair-Id=K2HSFNDJXOU9YS&Signature=nBUkwMeNT7cu-A3nyKZYpGM22YMVFxDoAM06ZWVHf-46lsEHPmwtPEFOm7tAu2KoLjBCVOAdhDobBE~cAHACESN~85KKPVOyX23g3TQUEAaauhX8TKxX30k1raVQKQqfkESn5GWYWmganhW666qhbawKAczLPwkbVOqbdMdOXy98Kk3BT2hfr2bLVTinfEIdpeTUupoaNpAb8sg4uzWxcUap3RBGCH~BEwqpG6z6iwDxoo8JHU0qz8UIQzjdPabZOFYv73qRDRSDR8i4P~EVyaYpI-91wRYnsyz~WPI1yH-jsTf~K02uLkXqfTKW2TPASFFGWPz2Zkvbzv4A3IvmLA__";
 
@@ -53,14 +55,28 @@ const features = [
   },
 ];
 
-const stats = [
-  { label: "Active Agents", value: "2,847", icon: Zap },
-  { label: "Patterns Discovered", value: "12,493", icon: Sparkles },
-  { label: "Patterns Tokenized", value: "3,218", icon: Coins },
-  { label: "Network Nodes", value: "847", icon: Globe },
-];
+// Stats are now computed from real data inside the component
 
 export default function Home() {
+  const [marketStats, setMarketStats] = useState(getMarketStats());
+
+  useEffect(() => {
+    const handler = () => setMarketStats(getMarketStats());
+    window.addEventListener("spiritverse-pattern-update", handler);
+    const interval = setInterval(handler, 5000);
+    return () => {
+      window.removeEventListener("spiritverse-pattern-update", handler);
+      clearInterval(interval);
+    };
+  }, []);
+
+  const stats = [
+    { label: "Simulation Runs", value: marketStats.totalRuns.toLocaleString(), icon: Zap },
+    { label: "Patterns Discovered", value: marketStats.totalPatterns.toLocaleString(), icon: Sparkles },
+    { label: "Transferable Patterns", value: marketStats.transferPatterns.toLocaleString(), icon: Coins },
+    { label: "Unique Agents", value: marketStats.uniqueAgents.toLocaleString(), icon: Globe },
+  ];
+
   return (
     <div className="min-h-screen" style={{ background: "oklch(0.08 0.01 280)" }}>
       <Navigation />

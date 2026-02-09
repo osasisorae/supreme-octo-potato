@@ -12,6 +12,7 @@ import {
   Coins, TrendingUp, ArrowUpRight, ArrowDownRight,
   Search, Sparkles, Users, BarChart3, Clock,
   Zap, Shield, Brain, ExternalLink, Play, Trash2,
+  ArrowRight, GraduationCap,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -280,10 +281,18 @@ export default function Marketplace() {
                             {pattern.type}
                           </span>
                           <h3
-                            className="font-display text-sm font-semibold mt-2"
+                            className="font-display text-sm font-semibold mt-2 flex items-center gap-1.5"
                             style={{ color: "oklch(0.95 0.005 250)" }}
                           >
                             {pattern.name}
+                            {pattern.qTable && pattern.qTable.length > 0 && (
+                              <span
+                                className="text-[8px] px-1 py-0.5 rounded font-mono"
+                                style={{ background: "oklch(0.65 0.22 285 / 0.2)", color: "oklch(0.65 0.22 285)" }}
+                              >
+                                Q-TABLE
+                              </span>
+                            )}
                           </h3>
                         </div>
                         <span className="font-mono text-xs" style={{ color: "oklch(0.4 0.015 250)" }}>
@@ -406,11 +415,18 @@ export default function Marketplace() {
                             {pattern.discovererAgent}
                           </span>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <Clock className="w-3 h-3" style={{ color: "oklch(0.4 0.015 250)" }} />
-                          <span className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
-                            {timeAgo(pattern.discoveredAt)}
-                          </span>
+                        <div className="flex items-center gap-2">
+                          <Link href={`/pattern/${pattern.id}`}>
+                            <span className="text-[10px] flex items-center gap-1" style={{ color: "oklch(0.85 0.18 192)" }}>
+                              Details <ArrowRight className="w-2.5 h-2.5" />
+                            </span>
+                          </Link>
+                          <div className="flex items-center gap-1">
+                            <Clock className="w-3 h-3" style={{ color: "oklch(0.4 0.015 250)" }} />
+                            <span className="text-[10px]" style={{ color: "oklch(0.4 0.015 250)" }}>
+                              {timeAgo(pattern.discoveredAt)}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </div>
